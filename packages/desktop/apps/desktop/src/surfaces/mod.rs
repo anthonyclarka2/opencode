@@ -66,5 +66,7 @@ mod agent_dashboard_scenes {
         ("agent-dashboard-empty", story::setup_empty),
         ("agent-dashboard-unavailable", story::setup_unavailable),
         ("agent-dashboard-dirty", story::setup_dirty),
+        ("agent-dashboard-r4", story::setup_r4),
+        ("agent-dashboard-r4-log", story::setup_r4_log),
     ]);
 }

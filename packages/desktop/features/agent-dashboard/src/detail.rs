@@ -194,10 +194,21 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                 ui::field_row(p, "Kind", field(task, "kind")),
                 ui::field_row(p, "Revision", field(task, "revision")),
             ];
+            if let Some(editor_section) = crate::editor::task_editor::<H>(s, p, project, id, task) {
+                fields.push(editor_section);
+            }
+            if let Some(control_section) = crate::controls::task_controls::<H>(s, p, project, id, task) {
+                fields.push(control_section);
+            }
             for (label, key) in [
                 ("Run", "runId"),
                 ("Owner", "harness"),
                 ("Model", "model"),
+                ("Effort", "effortApplied"),
+                ("Pool", "pool"),
+                ("Branch", "branch"),
+                ("Worktree", "worktree"),
+                ("Last event", "lastEvent"),
                 ("Tier", "tier"),
                 ("Approval", "approvalDigest"),
                 ("Issue", "issueUrl"),
@@ -207,9 +218,6 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                 if !field(task, key).is_empty() {
                     fields.push(ui::field_row(p, label, field(task, key)));
                 }
-            }
-            if let Some(editor_section) = crate::editor::task_editor::<H>(s, p, project, id, task) {
-                fields.push(editor_section);
             }
             fields.push(ui::section_title(p, "Instruction"));
             fields.push(ui::block(p, "Markdown", markdown, false));
@@ -531,6 +539,68 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     } else {
                         summary.event.clone()
                     },
+                ))
+                .child(ui::divider(p))
+                .child(body(p, fields))
+        }
+        DetailTarget::Run { project, run_id } => {
+            let Some(run) = array(snapshot, "runRecords")
+                .iter()
+                .find(|run| field(run, "runId") == run_id)
+            else {
+                return ui::empty_state(p, "Run record is not in the current snapshot");
+            };
+            let status = crate::stream::run_status(run);
+            let mut fields = vec![
+                ui::field_row(p, "Run", run_id.clone()),
+                ui::field_row(p, "Project / task", format!("{project}/{}", field(run, "taskId"))),
+                ui::field_row(p, "Harness", field(run, "harness")),
+                ui::field_row(p, "Model", field(run, "model")),
+                ui::field_row(p, "Effort", field(run, "effort")),
+                ui::field_row(p, "Kind", field(run, "kind")),
+                ui::field_row(p, "Pool", field(run, "pool")),
+                ui::field_row(p, "Status", field(run, "status")),
+                ui::field_row(p, "Outcome", status.clone()),
+                ui::field_row(p, "Verified", flag(run, "verified").to_string()),
+                ui::field_row(p, "Base", field(run, "base")),
+                ui::field_row(p, "Head", field(run, "head")),
+                ui::field_row(p, "Branch", field(run, "branch")),
+                ui::field_row(p, "Worktree", field(run, "worktree")),
+                ui::field_row(p, "Session", field(run, "sessionId")),
+                ui::field_row(p, "Started", field(run, "startedAt")),
+                ui::field_row(p, "Finished", field(run, "finishedAt")),
+                ui::field_row(p, "Last event", field(run, "lastEvent")),
+            ];
+            fields.push(ui::section_title(p, "Redacted run log"));
+            let events = array(run, "events");
+            if events.is_empty() {
+                fields.push(ui::empty_state(p, "No events recorded for this run."));
+            } else {
+                let log = events
+                    .iter()
+                    .map(|event| {
+                        let kind = field(event, "kind");
+                        let summary = field(event, "summary");
+                        let detail = field(event, "detail");
+                        if !detail.is_empty() && detail != summary {
+                            format!("[{kind}] {summary}\n  {detail}")
+                        } else {
+                            format!("[{kind}] {summary}")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                fields.push(ui::block(p, "Events (redacted)", &log, true));
+            }
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(header::<H>(
+                    p,
+                    format!("Run {run_id}"),
+                    format!("{project} · {} · {}", field(run, "harness"), field(run, "kind")),
+                    status,
                 ))
                 .child(ui::divider(p))
                 .child(body(p, fields))
