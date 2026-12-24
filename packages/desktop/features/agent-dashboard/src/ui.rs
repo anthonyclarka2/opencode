@@ -1,4 +1,4 @@
-//! Shared styling and small Rune primitives for the read-only dashboard.
+//! Shared styling and small Rune primitives for the dashboard.
 
 use opencode_ui::palette::Pal;
 use rune::{El, TextStyle, Tx, col, el, row, text};
@@ -41,6 +41,22 @@ pub(crate) fn button<H: AgentDashboardHost + 'static>(
                 .color(if active { p.text } else { p.muted })
                 .truncate(),
         )
+}
+
+pub(crate) fn action_button<H: AgentDashboardHost + 'static>(
+    p: &Pal,
+    key: impl Into<String>,
+    label: impl Into<String>,
+    active: bool,
+    enabled: bool,
+    on: impl Fn(&mut H, &mut Tx) + 'static,
+) -> El {
+    let button = button::<H>(p, key, label, active, on);
+    if enabled {
+        button
+    } else {
+        button.disabled(true).opacity(0.45)
+    }
 }
 
 pub(crate) fn badge(p: &Pal, label: impl Into<String>, active: bool) -> El {

@@ -1,4 +1,4 @@
-//! Read-only detail pane for tasks, phases, planning packets, features, DAG nodes, notices, projects.
+//! Detail pane for tasks, phases, planning packets, features, DAG nodes, notices, projects.
 
 use opencode_ui::palette::Pal;
 use rune::{El, col, row, text};
@@ -207,6 +207,9 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                 if !field(task, key).is_empty() {
                     fields.push(ui::field_row(p, label, field(task, key)));
                 }
+            }
+            if let Some(editor_section) = crate::editor::task_editor::<H>(s, p, project, id, task) {
+                fields.push(editor_section);
             }
             fields.push(ui::section_title(p, "Instruction"));
             fields.push(ui::block(p, "Markdown", markdown, false));
@@ -541,13 +544,4 @@ fn protocol_subtitle(_p: &Pal, project: &str, kind: &str) -> String {
 
 fn text_num(value: &Value, key: &str) -> i64 {
     value.get(key).and_then(Value::as_i64).unwrap_or(0)
-}
-
-/// Read-only placeholder for the future R3 editor; keeps dirty state wording visible now.
-pub fn editor_note(dirty: bool) -> String {
-    if dirty {
-        "Editor: read-only in Phase R2 (unsaved edits preserved in state)".into()
-    } else {
-        "Editor: read-only in Phase R2".into()
-    }
 }

@@ -2,7 +2,12 @@
 
 use std::sync::{Arc, Mutex};
 
+use rune::TextEdit;
 use serde_json::Value;
+
+use crate::editor::{
+    self, ActionOutcome, ActionPhase, ApprovalPreviewState, EditorTarget,
+};
 
 use crate::model::{
     DetailTarget, Lens, array, lens_rows, notice_target, phase_ids, project_names, task_ids, text,
@@ -45,6 +50,13 @@ pub struct State {
     pub detail: Option<DetailTarget>,
     pub lens_row: usize,
     pub dirty_editor: bool,
+    pub editor: TextEdit,
+    pub editor_target: Option<EditorTarget>,
+    pub editor_base: String,
+    pub action: ActionPhase,
+    pub approval_preview: Option<ApprovalPreviewState>,
+    pub action_seq: u64,
+    pub editor_results: Arc<Mutex<Vec<ActionOutcome>>>,
     pub request_id: u64,
     pub in_flight: bool,
     pub focus_requested: bool,
@@ -67,6 +79,13 @@ impl Default for State {
             detail: None,
             lens_row: 0,
             dirty_editor: false,
+            editor: editor::editor_text(""),
+            editor_target: None,
+            editor_base: String::new(),
+            action: ActionPhase::Idle,
+            approval_preview: None,
+            action_seq: 0,
+            editor_results: Arc::new(Mutex::new(Vec::new())),
             request_id: 0,
             in_flight: false,
             focus_requested: true,
@@ -94,6 +113,14 @@ pub enum Event {
     CloseDetail,
     BackToBrowse,
     OpenNoticeTarget(DetailTarget),
+    EditorChanged,
+    DiscardEdits,
+    SaveStarted { request_id: u64 },
+    PreviewStarted { request_id: u64 },
+    ApproveStarted { request_id: u64, digest: String },
+    ActionDone(ActionOutcome),
+    ClearPreview,
+    FocusTask { project: String, id: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,7 +200,7 @@ fn reveal_current(state: &State) -> Effect {
     }
 }
 
-fn normalize_selection(state: &mut State) {
+pub(crate) fn normalize_selection(state: &mut State) {
     let Some(snapshot) = state.snapshot.clone() else {
         return;
     };
@@ -569,7 +596,8 @@ fn open_target_from_notice(state: &mut State, target: &DetailTarget) -> Effect {
 }
 
 pub fn step(state: &mut State, event: Event) -> Effect {
-    match event {
+    let mut sync_editor = true;
+    let effect = match event {
         Event::Start | Event::Retry => {
             if !(state.fixture && state.snapshot.is_some()) {
                 state.load = LoadPhase::Loading;
@@ -666,105 +694,78 @@ pub fn step(state: &mut State, event: Event) -> Effect {
         }
         Event::BackToBrowse => select_lens(state, Lens::Browse),
         Event::OpenNoticeTarget(target) => open_target_from_notice(state, &target),
-    }
-}
-
-pub fn open(host: &mut dyn crate::host::AgentDashboardHost, tx: &mut rune::Tx) {
-    host.enter_dashboard_route();
-    let fixture = host.dashboard_fixture();
-    if fixture && host.dashboard().snapshot.is_none() {
-        seed_fixture(
-            host.dashboard_mut(),
-            crate::fixture::fixture_snapshot(),
-            Some(("alpha", "1", "P1-T2")),
-        );
-        tx.instant();
-        return;
-    }
-    let state = host.dashboard_mut();
-    if fixture && state.snapshot.is_some() {
-        if state.load == LoadPhase::Idle {
-            state.load = LoadPhase::Ready;
+        Event::EditorChanged => {
+            sync_editor = false;
+            editor::after_edit(state);
+            Effect::Redraw
         }
-    } else if state.load != LoadPhase::Loading || state.snapshot.is_none() {
-        state.load = LoadPhase::Loading;
-        state.in_flight = false;
-        state.error = None;
-    }
-    state.request_id = state.request_id.wrapping_add(1);
-    // A fresh request id makes any stale in-flight result harmless; poll spawns the replacement.
-    state.in_flight = false;
-    state.focus_requested = true;
-    tx.instant();
-}
-
-pub fn retry(host: &mut dyn crate::host::AgentDashboardHost, tx: &mut rune::Tx) {
-    let state = host.dashboard_mut();
-    state.load = LoadPhase::Loading;
-    state.in_flight = false;
-    state.error = None;
-    state.request_id = state.request_id.wrapping_add(1);
-    tx.instant();
-}
-
-pub fn select_lens_from_ui(
-    host: &mut dyn crate::host::AgentDashboardHost,
-    lens: Lens,
-    tx: &mut rune::Tx,
-) {
-    let effect = step(host.dashboard_mut(), Event::SetLens(lens));
-    apply_effect(host, effect, tx);
-}
-
-pub fn apply_effect(
-    host: &mut dyn crate::host::AgentDashboardHost,
-    effect: Effect,
-    tx: &mut rune::Tx,
-) {
-    match effect {
-        Effect::None => {}
-        Effect::Redraw => tx.instant(),
-        Effect::Reveal { column, row } => {
-            if host.dashboard().lens == Lens::Browse {
-                tx.scroll_into_view_in("dashboard-strip", format!("dashboard-column-{column}"));
-                if column < 3
-                    && let Some(row) = row
-                {
-                    tx.scroll_into_view_in(format!("dashboard-col-{column}-scroll"), row);
-                }
-            } else if let Some(row) = row {
-                tx.scroll_into_view_in("dashboard-lens-list", row);
+        Event::DiscardEdits => {
+            sync_editor = false;
+            editor::discard_state(state);
+            Effect::Redraw
+        }
+        Event::SaveStarted { request_id } => {
+            sync_editor = false;
+            if !state.action.busy() && state.dirty_editor && state.editor_target.is_some() {
+                state.approval_preview = None;
+                state.action = ActionPhase::Saving { request_id };
+                Effect::Redraw
+            } else {
+                Effect::None
             }
-            tx.instant();
         }
+        Event::PreviewStarted { request_id } => {
+            sync_editor = false;
+            if !state.action.busy()
+                && !state.dirty_editor
+                && state.editor_target.is_some()
+                && state.approval_preview.is_none()
+            {
+                state.action = ActionPhase::Previewing { request_id };
+                Effect::Redraw
+            } else {
+                Effect::None
+            }
+        }
+        Event::ApproveStarted { request_id, digest } => {
+            sync_editor = false;
+            let matches = state
+                .approval_preview
+                .as_ref()
+                .is_some_and(|preview| preview.digest == digest);
+            if !state.action.busy() && !state.dirty_editor && matches {
+                state.action = ActionPhase::Approving { request_id, digest };
+                Effect::Redraw
+            } else {
+                Effect::None
+            }
+        }
+        Event::ActionDone(outcome) => {
+            sync_editor = false;
+            editor::apply_outcome(state, outcome)
+        }
+        Event::ClearPreview => {
+            sync_editor = false;
+            state.approval_preview = None;
+            if matches!(
+                &state.action,
+                ActionPhase::PreviewReady { .. }
+                    | ActionPhase::Previewing { .. }
+                    | ActionPhase::Error { .. }
+                    | ActionPhase::Notice { .. }
+            ) {
+                state.action = ActionPhase::Idle;
+            }
+            Effect::Redraw
+        }
+        Event::FocusTask { project, id } => {
+            open_target_from_notice(state, &DetailTarget::Task { project, id })
+        }
+    };
+    if sync_editor {
+        editor::sync(state);
     }
+    effect
 }
 
-pub fn seed_fixture(state: &mut State, snapshot: Value, focus: Option<(&str, &str, &str)>) {
-    state.fixture = true;
-    state.snapshot = Some(snapshot);
-    state.load = LoadPhase::Ready;
-    state.error = None;
-    state.in_flight = false;
-    state.lens = Lens::Browse;
-    state.column = 0;
-    state.browse_column = 0;
-    state.project = None;
-    state.phase = None;
-    state.task = None;
-    state.detail = None;
-    state.lens_row = 0;
-    state.focus_requested = true;
-    normalize_selection(state);
-    if let Some((project, phase, task)) = focus {
-        state.project = Some(project.to_owned());
-        state.phase = Some(phase.to_owned());
-        state.task = Some(task.to_owned());
-        state.detail = Some(DetailTarget::Task {
-            project: project.to_owned(),
-            id: task.to_owned(),
-        });
-        state.column = 3;
-        state.browse_column = 3;
-    }
-}
+pub use crate::lifecycle::{apply_effect, open, retry, seed_fixture, select_lens_from_ui};

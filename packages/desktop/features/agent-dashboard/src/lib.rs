@@ -1,14 +1,18 @@
-//! Agent Dashboard read-only Rune feature (`features/agent-dashboard`).
+//! Agent Dashboard Rune feature (`features/agent-dashboard`).
 //!
-//! Phase R2 renders the `agent-dashboard` RPC snapshot as a read-only Miller-column workspace and
-//! secondary lenses. State lives in a per-window `StateSlots` slot; no `App` fields are added.
+//! Renders the `agent-dashboard` RPC snapshot as a Miller-column workspace and secondary lenses.
+//! Phase R3 adds guarded instruction editing when the snapshot writer is `server-plugin`; state
+//! lives in a per-window `StateSlots` slot and no `App` fields are added.
 
 #![forbid(unsafe_code)]
 
+pub mod actions;
 pub mod dag;
 pub mod detail;
+pub mod editor;
 pub mod fixture;
 pub mod host;
+pub mod lifecycle;
 pub mod miller;
 pub mod model;
 pub mod notices;
@@ -40,6 +44,21 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
     }
     for outcome in outcomes {
         let effect = state::step(host.dashboard_mut(), Event::FetchDone(outcome));
+        if effect != Effect::None {
+            state::apply_effect(host, effect, tx);
+        }
+        changed = true;
+    }
+    let action_results = {
+        let state = host.dashboard_untracked();
+        Arc::clone(&state.editor_results)
+    };
+    let mut action_outcomes = Vec::new();
+    if let Ok(mut queue) = action_results.lock() {
+        action_outcomes.append(&mut *queue);
+    }
+    for outcome in action_outcomes {
+        let effect = state::step(host.dashboard_mut(), Event::ActionDone(outcome));
         if effect != Effect::None {
             state::apply_effect(host, effect, tx);
         }
