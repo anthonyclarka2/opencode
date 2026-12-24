@@ -28,6 +28,27 @@ pub enum DashboardSnapshotError {
     Other(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DashboardCommandError {
+    /// The server is reachable but does not have the `agent-dashboard` plugin registered.
+    Unavailable,
+    /// The server rejected the guarded command (stale revision, blocked, invalid input).
+    Rejected(String),
+    /// Transport or server failure.
+    Other(String),
+}
+
+impl std::fmt::Display for DashboardCommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unavailable => write!(f, "Agent Dashboard plugin is unavailable"),
+            Self::Rejected(message) | Self::Other(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for DashboardCommandError {}
+
 fn unavailable(error: &WireError) -> bool {
     if matches!(error.status(), Some(404 | 405 | 501)) {
         return true;
@@ -44,6 +65,22 @@ fn unavailable(error: &WireError) -> bool {
         }
     }
     error.to_string().contains("RPC is unavailable")
+}
+
+fn command_error(error: &WireError) -> DashboardCommandError {
+    if unavailable(error) {
+        return DashboardCommandError::Unavailable;
+    }
+    let message = error
+        .message()
+        .map(str::to_owned)
+        .unwrap_or_else(|| error.to_string());
+    if let WireKind::Status { status, tag, .. } = &error.kind
+        && (tag.as_deref() == Some("RpcError") || (400..500).contains(status))
+    {
+        return DashboardCommandError::Rejected(message);
+    }
+    DashboardCommandError::Other(message)
 }
 
 impl Server {
@@ -71,5 +108,29 @@ impl Server {
                 "Invalid agent-dashboard snapshot".to_owned(),
             ))
         }
+    }
+
+    /// Calls one guarded `agent-dashboard` RPC method with `command` as its input.
+    pub async fn agent_dashboard_command(
+        &self,
+        method: &str,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        let path = rpc_path(method, directory);
+        let response = self
+            .write("POST", &path, Some(json!({ "input": command })))
+            .await
+            .map_err(|error| command_error(&error))?;
+        Ok(response.get("output").cloned().unwrap_or(response))
+    }
+
+    /// Requests an approval preview from the server plugin.
+    pub async fn agent_dashboard_preview(
+        &self,
+        directory: &str,
+        query: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("preview", directory, query).await
     }
 }

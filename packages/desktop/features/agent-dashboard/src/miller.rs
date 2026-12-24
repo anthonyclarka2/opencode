@@ -263,7 +263,19 @@ fn detail_column<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, width: f32) ->
                         .grow(1.0)
                         .truncate(),
                 )
-                .child(ui::badge(p, "read only", false)),
+                .child(ui::badge(
+                    p,
+                    if s.dashboard()
+                        .snapshot
+                        .as_ref()
+                        .is_some_and(crate::editor::editable)
+                    {
+                        "editable"
+                    } else {
+                        "read only"
+                    },
+                    false,
+                )),
         )
         .child(ui::divider(p))
         .child(detail::render::<H>(s, p))

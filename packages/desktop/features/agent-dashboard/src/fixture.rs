@@ -7,8 +7,8 @@ pub fn fixture_snapshot() -> Value {
         "schemaVersion": 1,
         "revision": "fixture-agent-dashboard-0001",
         "capturedAt": "2026-12-24T00:00:00+0000",
-        "readOnly": true,
-        "writer": "emacs",
+        "readOnly": false,
+        "writer": "server-plugin",
         "projects": [
             { "name": "alpha", "path": "fixture/repo/alpha", "base": "main", "remote": "origin", "available": true },
             { "name": "contrib", "path": "fixture/repo/contrib", "base": "main", "accessMode": "contributor", "upstreamRepo": "org/upstream", "forkRepo": "me/upstream", "available": true },

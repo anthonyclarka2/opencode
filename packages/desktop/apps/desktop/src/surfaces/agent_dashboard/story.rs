@@ -39,5 +39,5 @@ pub fn setup_unavailable(s: &mut App) {
 
 pub fn setup_dirty(s: &mut App) {
     setup_default(s);
-    s.dashboard_mut().dirty_editor = true;
+    crate::agent_dashboard::editor::seed_dirty(s.dashboard_mut());
 }

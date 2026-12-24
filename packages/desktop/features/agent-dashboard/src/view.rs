@@ -4,6 +4,7 @@ use opencode_ui::palette::Pal;
 use rune::{El, Tx, col, el, row, text};
 
 use crate::detail;
+use crate::editor;
 use crate::host::AgentDashboardHost;
 use crate::miller;
 use crate::model::{Lens, LensRow, array, lens_rows};
@@ -28,6 +29,10 @@ fn header<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
         })
         .unwrap_or_default();
     let mode = if state.fixture { "fixture" } else { "live" };
+    let read_only = state.snapshot.as_ref().is_none_or(|snapshot| {
+        crate::model::flag(snapshot, "readOnly")
+            || crate::model::text(snapshot, "writer") != "server-plugin"
+    });
     let mut title_row = row()
         .key("agent-dashboard-titlebar")
         .w_full()
@@ -54,7 +59,11 @@ fn header<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                 .min_w(0.0)
                 .truncate(),
         )
-        .child(ui::badge(p, "Read only", false))
+        .child(ui::badge(
+            p,
+            if read_only { "Read only" } else { "Editable" },
+            !read_only,
+        ))
         .child(ui::badge(p, mode, false));
     if matches!(state.load, LoadPhase::Unavailable | LoadPhase::Failed)
         || (state.error.is_some() && state.load != LoadPhase::Loading)
@@ -348,6 +357,17 @@ fn body<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2]) -> 
     }
 }
 
+fn footer_label(snapshot: Option<&serde_json::Value>) -> &'static str {
+    let read_only = snapshot.is_none_or(|value| {
+        crate::model::flag(value, "readOnly") || crate::model::text(value, "writer") != "server-plugin"
+    });
+    if read_only {
+        "Read-only workspace · no writes, launches, or forge calls"
+    } else {
+        "Server plugin writer · guarded saves and approvals only · no launches or forge calls"
+    }
+}
+
 /// Root page view for `Route::Dashboard`.
 pub fn page<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2]) -> El {
     col()
@@ -381,13 +401,13 @@ pub fn page<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2])
                 .center_y()
                 .fill(p.bg_deep)
                 .child(
-                    text("Read-only workspace · no writes, launches, or forge calls".to_owned())
+                    text(footer_label(s.dashboard().snapshot.as_ref()).to_owned())
                         .font(ui::META)
                         .color(p.muted)
                         .truncate(),
                 )
                 .child(
-                    text(detail::editor_note(s.dashboard().dirty_editor))
+                    text(editor::footer_note(s.dashboard()))
                         .font(ui::META)
                         .color(p.faint)
                         .truncate(),
