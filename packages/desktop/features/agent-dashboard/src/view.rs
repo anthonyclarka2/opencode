@@ -10,6 +10,7 @@ use crate::miller;
 use crate::model::{Lens, LensRow, array, lens_rows};
 use crate::selection;
 use crate::state::LoadPhase;
+use crate::stream;
 use crate::ui;
 
 fn header<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
@@ -19,9 +20,10 @@ fn header<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
         .as_ref()
         .map(|snapshot| {
             format!(
-                "{} projects · {} tasks · {} phases · {} plans · {} notices",
+                "{} projects · {} tasks · {} runs · {} phases · {} plans · {} notices",
                 array(snapshot, "projects").len(),
                 array(snapshot, "tasks").len(),
+                array(snapshot, "runRecords").len(),
                 array(snapshot, "phases").len(),
                 array(snapshot, "planningPackets").len(),
                 array(snapshot, "notices").len(),
@@ -336,7 +338,7 @@ fn body<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2]) -> 
         return centered_card::<H>(
             p,
             "Loading Agent Dashboard",
-            "Reading the read-only snapshot from the server plugin...",
+            "Reading the snapshot from the server plugin...",
             false,
             "Retry",
         );
@@ -364,13 +366,13 @@ fn footer_label(snapshot: Option<&serde_json::Value>) -> &'static str {
     if read_only {
         "Read-only workspace · no writes, launches, or forge calls"
     } else {
-        "Server plugin writer · guarded saves and approvals only · no launches or forge calls"
+        "Server plugin writer · guarded saves, local runs, and approvals · no forge calls"
     }
 }
 
 /// Root page view for `Route::Dashboard`.
 pub fn page<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2]) -> El {
-    col()
+    let mut root = col()
         .key("agent-dashboard")
         .role("main")
         .label("Agent Dashboard")
@@ -389,7 +391,12 @@ pub fn page<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2])
                 .grow(1.0)
                 .min_h(0.0)
                 .child(body::<H>(s, p, panel_sz)),
-        )
+        );
+    if let Some(panel) = stream::message_log::<H>(s, p) {
+        root = root.child(ui::divider(p)).child(panel);
+    }
+    root.child(ui::divider(p))
+        .child(stream::fleet_bar::<H>(s, p))
         .child(ui::divider(p))
         .child(
             row()

@@ -21,6 +21,10 @@ pub fn key(host: &mut dyn AgentDashboardHost, ev: &KeyEvent, tx: &mut Tx) -> boo
         }
         return false;
     }
+    if matches!(&ev.key, Key::Escape) && host.dashboard().log.open {
+        crate::controls::toggle_log(host, tx);
+        return true;
+    }
     let browse = host.dashboard().lens == Lens::Browse;
     let has_detail = host.dashboard().detail.is_some();
     match &ev.key {
@@ -118,6 +122,10 @@ pub fn key(host: &mut dyn AgentDashboardHost, ev: &KeyEvent, tx: &mut Tx) -> boo
             }
             "r" => {
                 retry(host, tx);
+                true
+            }
+            "m" => {
+                crate::controls::toggle_log(host, tx);
                 true
             }
             _ => false,

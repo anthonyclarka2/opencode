@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod actions;
+pub mod controls;
 pub mod dag;
 pub mod detail;
 pub mod editor;
@@ -18,6 +19,7 @@ pub mod model;
 pub mod notices;
 pub mod selection;
 pub mod state;
+pub mod stream;
 pub mod ui;
 pub mod view;
 
@@ -44,6 +46,7 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
     }
     for outcome in outcomes {
         let effect = state::step(host.dashboard_mut(), Event::FetchDone(outcome));
+        stream::after_fetch(host.dashboard_mut());
         if effect != Effect::None {
             state::apply_effect(host, effect, tx);
         }
@@ -64,6 +67,21 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
         }
         changed = true;
     }
+    let control_results = {
+        let state = host.dashboard_untracked();
+        Arc::clone(&state.control.results)
+    };
+    let mut control_outcomes = Vec::new();
+    if let Ok(mut queue) = control_results.lock() {
+        control_outcomes.append(&mut *queue);
+    }
+    for outcome in control_outcomes {
+        let effect = state::step(host.dashboard_mut(), Event::ControlDone(outcome));
+        if effect != Effect::None {
+            state::apply_effect(host, effect, tx);
+        }
+        changed = true;
+    }
 
     if host.is_dashboard_route() {
         if host.dashboard_untracked().focus_requested {
@@ -72,11 +90,17 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
             changed = true;
             tx.instant();
         }
-        let (load, in_flight, fixture, request) = {
+        let (load, in_flight, fixture, request, live_due) = {
             let state = host.dashboard_untracked();
-            (state.load, state.in_flight, state.fixture, state.request_id)
+            (
+                state.load,
+                state.in_flight,
+                state.fixture,
+                state.request_id,
+                state.load != LoadPhase::Loading && !state.fixture && stream::poll_due(state),
+            )
         };
-        if load == LoadPhase::Loading && !in_flight && !fixture {
+        if (load == LoadPhase::Loading && !in_flight && !fixture) || (live_due && !in_flight) {
             let server = host.dashboard_server();
             let directory = host.dashboard_directory();
             match (server, directory) {
@@ -129,6 +153,7 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
                                 )),
                             }),
                         );
+                        stream::after_fetch(host.dashboard_mut());
                     }
                     changed = true;
                     tx.instant();
@@ -143,6 +168,7 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
                             )),
                         }),
                     );
+                    stream::after_fetch(host.dashboard_mut());
                     changed = true;
                     tx.instant();
                 }

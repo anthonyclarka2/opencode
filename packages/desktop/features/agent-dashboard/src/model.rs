@@ -75,6 +75,7 @@ pub enum DetailTarget {
     Feature { id: String },
     DagNode { project: String, id: String },
     Notice { key: String },
+    Run { project: String, run_id: String },
 }
 
 impl DetailTarget {
@@ -87,6 +88,7 @@ impl DetailTarget {
             DetailTarget::Feature { id } => format!("dashboard-feature-{id}"),
             DetailTarget::DagNode { project, id } => format!("dashboard-dag-{project}-{id}"),
             DetailTarget::Notice { key } => format!("dashboard-notice-{key}"),
+            DetailTarget::Run { run_id, .. } => format!("dashboard-run-{run_id}"),
         }
     }
 }

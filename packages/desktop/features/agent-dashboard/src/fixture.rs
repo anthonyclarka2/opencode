@@ -9,6 +9,7 @@ pub fn fixture_snapshot() -> Value {
         "capturedAt": "2026-12-24T00:00:00+0000",
         "readOnly": false,
         "writer": "server-plugin",
+        "auto": { "projects": [], "grants": [] },
         "projects": [
             { "name": "alpha", "path": "fixture/repo/alpha", "base": "main", "remote": "origin", "available": true },
             { "name": "contrib", "path": "fixture/repo/contrib", "base": "main", "accessMode": "contributor", "upstreamRepo": "org/upstream", "forkRepo": "me/upstream", "available": true },

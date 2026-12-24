@@ -9,9 +9,11 @@ use crate::editor::{
     self, ActionOutcome, ActionPhase, ApprovalPreviewState, EditorTarget,
 };
 
+use crate::controls::{self, ControlOutcome, ControlState};
 use crate::model::{
     DetailTarget, Lens, array, lens_rows, notice_target, phase_ids, project_names, task_ids, text,
 };
+use crate::stream::LogState;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LoadPhase {
@@ -57,6 +59,9 @@ pub struct State {
     pub approval_preview: Option<ApprovalPreviewState>,
     pub action_seq: u64,
     pub editor_results: Arc<Mutex<Vec<ActionOutcome>>>,
+    pub control: ControlState,
+    pub log: LogState,
+    pub next_refresh: Option<rune::time::Instant>,
     pub request_id: u64,
     pub in_flight: bool,
     pub focus_requested: bool,
@@ -86,6 +91,9 @@ impl Default for State {
             approval_preview: None,
             action_seq: 0,
             editor_results: Arc::new(Mutex::new(Vec::new())),
+            control: ControlState::default(),
+            log: LogState::default(),
+            next_refresh: None,
             request_id: 0,
             in_flight: false,
             focus_requested: true,
@@ -120,6 +128,7 @@ pub enum Event {
     ApproveStarted { request_id: u64, digest: String },
     ActionDone(ActionOutcome),
     ClearPreview,
+    ControlDone(ControlOutcome),
     FocusTask { project: String, id: String },
 }
 
@@ -757,6 +766,10 @@ pub fn step(state: &mut State, event: Event) -> Effect {
                 state.action = ActionPhase::Idle;
             }
             Effect::Redraw
+        }
+        Event::ControlDone(outcome) => {
+            sync_editor = false;
+            controls::apply_outcome(state, outcome)
         }
         Event::FocusTask { project, id } => {
             open_target_from_notice(state, &DetailTarget::Task { project, id })
