@@ -532,7 +532,7 @@ impl PluginDormancyHost for App {
             HostText::ActiveRouteServerKey => match Tracked::untracked(&self.route) {
                 crate::Route::Session { server, .. } => Some(server.as_str()),
                 crate::Route::Draft(tab_id) => Tracked::untracked(&self.tabs).iter().find(|t| t.id == *tab_id).map(|t| t.server.as_str()),
-                crate::Route::Home | crate::Route::Automations => None,
+                crate::Route::Home | crate::Route::Automations | crate::Route::Dashboard => None,
             },
         }
     }
@@ -642,7 +642,7 @@ impl PluginDormancyHost for App {
     fn active_route_untracked(&self) -> ActiveRoute<'_> {
         match Tracked::untracked(&self.route) {
             crate::Route::Home => ActiveRoute::Home,
-            crate::Route::Automations => ActiveRoute::Automations,
+            crate::Route::Automations | crate::Route::Dashboard => ActiveRoute::Automations,
             crate::Route::Draft(id) => ActiveRoute::Draft(id.as_str()),
             crate::Route::Session { id, .. } => ActiveRoute::Session(id.as_str()),
         }

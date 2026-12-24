@@ -1,0 +1,153 @@
+//! Agent Dashboard read-only Rune feature (`features/agent-dashboard`).
+//!
+//! Phase R2 renders the `agent-dashboard` RPC snapshot as a read-only Miller-column workspace and
+//! secondary lenses. State lives in a per-window `StateSlots` slot; no `App` fields are added.
+
+#![forbid(unsafe_code)]
+
+pub mod dag;
+pub mod detail;
+pub mod fixture;
+pub mod host;
+pub mod miller;
+pub mod model;
+pub mod notices;
+pub mod selection;
+pub mod state;
+pub mod ui;
+pub mod view;
+
+pub use host::AgentDashboardHost;
+pub use model::{DetailTarget, Lens};
+pub use selection::{
+    back_to_browse, click_lens, click_lens_row, click_task, close_detail, open_dashboard,
+    retry_dashboard,
+};
+pub use state::{Effect, Event, FetchOutcome, LoadPhase, SnapshotFailure, State};
+
+use std::sync::Arc;
+
+/// Per-frame poll: drains background snapshot results and starts one read-only snapshot fetch.
+pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
+    let mut changed = false;
+    let results = {
+        let state = host.dashboard_untracked();
+        Arc::clone(&state.results)
+    };
+    let mut outcomes = Vec::new();
+    if let Ok(mut queue) = results.lock() {
+        outcomes.append(&mut *queue);
+    }
+    for outcome in outcomes {
+        let effect = state::step(host.dashboard_mut(), Event::FetchDone(outcome));
+        if effect != Effect::None {
+            state::apply_effect(host, effect, tx);
+        }
+        changed = true;
+    }
+
+    if host.is_dashboard_route() {
+        if host.dashboard_untracked().focus_requested {
+            host.dashboard_mut().focus_requested = false;
+            tx.focus("agent-dashboard", true);
+            changed = true;
+            tx.instant();
+        }
+        let (load, in_flight, fixture, request) = {
+            let state = host.dashboard_untracked();
+            (state.load, state.in_flight, state.fixture, state.request_id)
+        };
+        if load == LoadPhase::Loading && !in_flight && !fixture {
+            let server = host.dashboard_server();
+            let directory = host.dashboard_directory();
+            match (server, directory) {
+                (Some(server), Some(directory)) => {
+                    let waker = host.dashboard_waker();
+                    let results = Arc::clone(&results);
+                    let request_id = request;
+                    let _ = state::step(
+                        host.dashboard_mut(),
+                        Event::FetchStarted {
+                            request: request_id,
+                        },
+                    );
+                    let spawned = opencode_kit::async_task::spawn_async(
+                        "agent-dashboard-snapshot",
+                        async move {
+                            let outcome = match server.agent_dashboard_snapshot(&directory).await {
+                                Ok(snapshot) => FetchOutcome {
+                                    request: request_id,
+                                    result: Ok(snapshot),
+                                },
+                                Err(opencode_kit::client::DashboardSnapshotError::Unavailable) => {
+                                    FetchOutcome {
+                                        request: request_id,
+                                        result: Err(SnapshotFailure::Unavailable),
+                                    }
+                                }
+                                Err(opencode_kit::client::DashboardSnapshotError::Other(
+                                    message,
+                                )) => FetchOutcome {
+                                    request: request_id,
+                                    result: Err(SnapshotFailure::Other(message)),
+                                },
+                            };
+                            if let Ok(mut queue) = results.lock() {
+                                queue.push(outcome);
+                            }
+                            if let Some(wake) = waker {
+                                wake();
+                            }
+                        },
+                    );
+                    if spawned.is_err() {
+                        state::step(
+                            host.dashboard_mut(),
+                            Event::FetchDone(FetchOutcome {
+                                request: request_id,
+                                result: Err(SnapshotFailure::Other(
+                                    "Could not start dashboard snapshot task".into(),
+                                )),
+                            }),
+                        );
+                    }
+                    changed = true;
+                    tx.instant();
+                }
+                _ => {
+                    state::step(
+                        host.dashboard_mut(),
+                        Event::FetchDone(FetchOutcome {
+                            request,
+                            result: Err(SnapshotFailure::Other(
+                                "No active OpenCode server is available for the dashboard".into(),
+                            )),
+                        }),
+                    );
+                    changed = true;
+                    tx.instant();
+                }
+            }
+        }
+    }
+    changed
+}
+
+/// Seeds a deterministic fixture snapshot for scenes/stories.
+pub fn seed_fixture(
+    host: &mut dyn AgentDashboardHost,
+    snapshot: serde_json::Value,
+    focus: Option<(&str, &str, &str)>,
+) {
+    state::seed_fixture(host.dashboard_mut(), snapshot, focus);
+}
+
+/// Whether the dashboard route is active and ready.
+pub fn ready(host: &dyn AgentDashboardHost) -> bool {
+    host.dashboard().load == LoadPhase::Ready
+}
+
+/// Opens the dashboard from a command or shortcut.
+pub fn open(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) {
+    open_dashboard(host, tx);
+}

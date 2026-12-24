@@ -264,7 +264,7 @@ fn route_stamp(app: &App) -> RouteStamp {
         RouteDetail::Settings(slots.try_tracked(&crate::settings::SETTINGS_PAGES).map(Stamp::of))
     } else {
         match &*app.route {
-            crate::Route::Automations => RouteDetail::Automations,
+            crate::Route::Automations | crate::Route::Dashboard => RouteDetail::Automations,
             crate::Route::Home => RouteDetail::Home(slots.try_tracked(&crate::projects::HOME_STATE).map(Stamp::of), Stamp::of(&app.projects), Stamp::of(&app.project_state.used), Stamp(slots.cell_id(&crate::new_worktree::NEW_WORKTREE), slots.version(&crate::new_worktree::NEW_WORKTREE)), opencode_kit::model::project_sandboxes_version()),
             crate::Route::Draft(_) => RouteDetail::Draft(app.live(), Stamp::of(&app.tabs), Stamp::of(&app.default_dir), crate::servers::runtime::version()),
             crate::Route::Session { .. } => RouteDetail::Session(app.live(), crate::session_cost::sessions_lineage_version(app), Stamp::of(&app.tabs), crate::servers::runtime::version()),

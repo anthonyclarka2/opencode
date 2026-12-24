@@ -177,7 +177,7 @@ pub(super) fn wants_load_for_eligible(s: &App) -> bool {
                 return true;
             }
         }
-        Route::Session { .. } | Route::Home | Route::Automations => {}
+        Route::Session { .. } | Route::Home | Route::Automations | Route::Dashboard => {}
     }
     has_active_busy_tab(s, active)
 }

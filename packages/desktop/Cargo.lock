@@ -1007,6 +1007,7 @@ dependencies = [
  "mimalloc",
  "net-trust",
  "opencode-code-view",
+ "opencode-feature-agent-dashboard",
  "opencode-feature-annotations",
  "opencode-feature-automations",
  "opencode-feature-browser",
@@ -1106,6 +1107,17 @@ name = "opencode-desktop-thin"
 version = "0.0.1"
 dependencies = [
  "win-install",
+]
+
+[[package]]
+name = "opencode-feature-agent-dashboard"
+version = "0.0.1"
+dependencies = [
+ "opencode-kernel",
+ "opencode-kit",
+ "opencode-ui",
+ "rune",
+ "serde_json",
 ]
 
 [[package]]

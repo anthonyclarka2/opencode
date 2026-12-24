@@ -647,7 +647,7 @@ pub fn cover(app: &App, p: &crate::palette::Pal) -> Option<rune::El> {
     let (server, id, is_session) = match &*app.route {
         crate::Route::Session { server, id } => (server, id.as_str(), true),
         crate::Route::Draft(id) => (&app.tabs.iter().find(|t| t.id == *id)?.server, id.as_str(), false),
-        crate::Route::Home | crate::Route::Automations => return None,
+        crate::Route::Home | crate::Route::Automations | crate::Route::Dashboard => return None,
     };
     let server_key = server.as_str();
     // Plugin server keys are always `<plugin>:<id>`, so `sidecar` and colon-less keys never match.

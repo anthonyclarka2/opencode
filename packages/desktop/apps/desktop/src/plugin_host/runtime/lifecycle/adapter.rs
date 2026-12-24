@@ -529,7 +529,7 @@ impl PluginLifecycleHost for App {
     fn replace_last_store_gen(&self, gen_id: u64) -> u64 { self.plugins.last_store_gen.replace(gen_id) }
     fn route(&self, mode: ReadMode) -> ActiveRoute<'_> {
         let route = match mode { ReadMode::Tracked => &*self.route, ReadMode::Untracked => Tracked::untracked(&self.route) };
-        match route { Route::Home | Route::Automations => ActiveRoute::Other, Route::Draft(_) => ActiveRoute::Draft, Route::Session { server, id } => ActiveRoute::Session { server: server.as_str(), id: id.as_str() } }
+        match route { Route::Home | Route::Automations | Route::Dashboard => ActiveRoute::Other, Route::Draft(_) => ActiveRoute::Draft, Route::Session { server, id } => ActiveRoute::Session { server: server.as_str(), id: id.as_str() } }
     }
     fn visit_asleep_untracked(&self, f: &mut dyn FnMut(&str, &Record)) { for (id, a) in &plugins_untracked(self).dormant.asleep { f(id, &a.record); } }
     fn visit_plugins(&self, f: &mut dyn FnMut(&str, PluginSummary)) { for p in &self.plugins.list { f(&p.manifest.id, plugin_summary(p)); } }

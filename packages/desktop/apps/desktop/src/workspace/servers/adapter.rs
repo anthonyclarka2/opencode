@@ -423,7 +423,7 @@ impl ServerRuntimeHost for App {
         let kind = match Tracked::untracked(&self.route) {
             Route::Session { .. } => RouteKind::Session,
             Route::Draft(_) => RouteKind::Draft,
-            Route::Home | Route::Automations => RouteKind::Other,
+            Route::Home | Route::Automations | Route::Dashboard => RouteKind::Other,
         };
         (snap::cell(&self.route), kind)
     }
@@ -448,7 +448,7 @@ impl ServerRuntimeHost for App {
                 .iter()
                 .find(|t| t.id == *id)
                 .map_or_else(|| crate::projects::home::server(self), |t| t.server.clone()),
-            Route::Home | Route::Automations => crate::projects::home::server(self),
+            Route::Home | Route::Automations | Route::Dashboard => crate::projects::home::server(self),
         }
     }
 
