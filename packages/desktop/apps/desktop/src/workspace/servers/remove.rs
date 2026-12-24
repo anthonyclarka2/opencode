@@ -210,7 +210,7 @@ impl App {
             self.nav.forget(|p| match &p.route {
                 crate::Route::Session { server, .. } => server == key,
                 crate::Route::Draft(id) => removed_drafts.iter().any(|d| d == id),
-                crate::Route::Home | crate::Route::Automations => false,
+                crate::Route::Home | crate::Route::Automations | crate::Route::Dashboard => false,
             });
         }
         if on_removed {

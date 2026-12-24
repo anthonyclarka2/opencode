@@ -15,6 +15,7 @@ use serde_json::Value;
 use crate::model::{self, Delivery, Pending, SessionInfo};
 use crate::wire_error::{WireError, WireKind};
 
+mod agent_dashboard;
 mod automations;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod browser_rpc;
@@ -55,6 +56,7 @@ pub mod web;
 mod wire;
 mod worker;
 
+pub use agent_dashboard::{DashboardSnapshotError, RPC_ID as AGENT_DASHBOARD_RPC_ID, rpc_path as agent_dashboard_rpc_path};
 pub use automations::{AutomationEndpoint, is_automation_endpoint_unsupported};
 pub use downloads::{DownloadError, MAX_DOWNLOAD_BYTES, export_filename, export_filename_with_ext, save_download, save_download_bytes, save_download_text, set_download_dir};
 #[cfg(not(target_arch = "wasm32"))] pub use downloads::save_download_file;

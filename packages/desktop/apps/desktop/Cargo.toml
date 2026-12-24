@@ -51,6 +51,7 @@ url.workspace = true
 browser-policy = { path = "../../crates/browser-policy" }
 harness-log = { path = "../../crates/harness-log" }
 opencode-code-view = { path = "../../crates/opencode-code-view" }
+opencode-feature-agent-dashboard = { path = "../../features/agent-dashboard" }
 opencode-feature-annotations = { path = "../../features/annotations" }
 opencode-feature-automations = { path = "../../features/automations" }
 opencode-feature-browser = { path = "../../features/browser" }

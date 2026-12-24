@@ -6,6 +6,7 @@ members = [
     "apps/desktop-thin",
     "apps/installer",
     "apps/web",
+    "features/agent-dashboard",
     "features/annotations",
     "features/automations",
     "features/browser",

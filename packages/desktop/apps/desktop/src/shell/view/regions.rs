@@ -122,6 +122,15 @@ pub(super) fn automations_region(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
     rune::region_with("automations-panel", inputs, || crate::automations::view::page(s, p, panel_sz))
 }
 
+/// Top-level `Route::Dashboard` cached region (read-only Agent Dashboard).
+pub(super) fn dashboard_region(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
+    let inputs = (
+        shell_region_stamp(p),
+        [panel_sz[0].to_bits(), panel_sz[1].to_bits()],
+    );
+    rune::region_with("agent-dashboard", inputs, || crate::agent_dashboard::view::page(s, p, panel_sz))
+}
+
 /// Inline `Route::Settings` and popped-out Settings window cached region.
 pub(super) fn settings_region(s: &App, p: &Pal, settings_sz: (f32, f32)) -> El {
     // Sync thread-local `ROWS_WRAP` / `COMPACT` before checking the cache so multi-window hits

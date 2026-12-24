@@ -1,3 +1,4 @@
+pub mod agent_dashboard;
 pub mod automations;
 pub mod browser;
 pub mod code_view;
@@ -40,5 +41,30 @@ mod automation_scenes {
         ("automations-failed", story::setup_failed),
         ("automations-edit", story::setup_edit),
         ("session-automations", story::setup_session),
+    ]);
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
+mod agent_dashboard_scenes {
+    use super::agent_dashboard::{story, view};
+    use crate::stories::{Story, stage};
+
+    rune_register::register!(crate::stories::STORY_LIST: Story = [
+        Story {
+            path: "Shell/Agent Dashboard",
+            scene: |s| {
+                story::setup_default(s);
+                stage(s, |s, p| view::page(s, p, [1040.0, 640.0]));
+            },
+            knobs: &[],
+            keys: &[],
+            variants: &[],
+        },
+    ]);
+    rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+        ("agent-dashboard", story::setup_default),
+        ("agent-dashboard-empty", story::setup_empty),
+        ("agent-dashboard-unavailable", story::setup_unavailable),
+        ("agent-dashboard-dirty", story::setup_dirty),
     ]);
 }

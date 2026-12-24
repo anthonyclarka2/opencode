@@ -246,7 +246,7 @@ fn composer_attachments_stamp(s: &App) -> u64 {
     let server = s.checkout.active_untracked();
     let draft = match rune::Tracked::untracked(&s.route) {
         Route::Session { id, .. } | Route::Draft(id) => Some(id.as_str()),
-        Route::Home | Route::Automations => None,
+        Route::Home | Route::Automations | Route::Dashboard => None,
     };
     let mut scoped_uploads = attach.upload_cards_for(server, draft).peekable();
     let has_own_attach = !attach.files.is_empty() || !attach.paths.is_empty() || !attach.context.is_empty();
@@ -380,6 +380,7 @@ fn composer_body_hash(
         Route::Draft(id) => (2u8, checkout_server, id.as_str(), false, None),
         Route::Home => (3u8, checkout_server, "", false, None),
         Route::Automations => (4u8, checkout_server, "", false, None),
+        Route::Dashboard => (5u8, checkout_server, "", false, None),
     };
     let busy = session_id.is_some_and(|id| s.busy(id));
     let editing = session_id.is_some_and(|id| super::queue_editing_for_session(s, id));

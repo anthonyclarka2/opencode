@@ -257,7 +257,7 @@ pub(super) fn active_context(app: &App) -> (&str, Option<Cow<'_, str>>) {
                 )
             }
         },
-        Route::Home | Route::Automations => {
+        Route::Home | Route::Automations | Route::Dashboard => {
             let server = crate::servers::runtime::active(app).as_str();
             let dir = app.home_selected().map(|p| Cow::Borrowed(p.directory.as_str()));
             (server, dir)

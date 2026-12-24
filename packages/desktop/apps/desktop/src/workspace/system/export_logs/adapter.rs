@@ -240,6 +240,7 @@ mod imp {
                     Route::Draft(_) => "draft",
                     Route::Session { .. } => "session",
                     Route::Automations => "automations",
+                    Route::Dashboard => "dashboard",
                 }
             };
             let window_kind = match self.window.kind {
