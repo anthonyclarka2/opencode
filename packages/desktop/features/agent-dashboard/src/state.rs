@@ -66,6 +66,8 @@ pub struct State {
     pub in_flight: bool,
     pub focus_requested: bool,
     pub results: Arc<Mutex<Vec<FetchOutcome>>>,
+    /// Set after the first startup routing decision in an interactive window so Home stays reachable.
+    pub startup_done: bool,
 }
 
 impl Default for State {
@@ -98,6 +100,7 @@ impl Default for State {
             in_flight: false,
             focus_requested: true,
             results: Arc::new(Mutex::new(Vec::new())),
+            startup_done: false,
         }
     }
 }

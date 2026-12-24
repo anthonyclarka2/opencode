@@ -97,12 +97,41 @@ impl Feature<App> for AgentDashboardFeature {
             .keybind("alt+shift+mod+d")
             .section("view"),
         );
+        builder
+            .schedule(
+                crate::tick::stage::REACT_SHELL,
+                "agent-dashboard.startup",
+                |s, _, tx| startup(s, tx),
+            )
+            .after("session.landing");
     }
 }
 
 /// Opens `/dashboard` from the command palette or shortcut.
 pub fn open(s: &mut App, tx: &mut Tx) {
     opencode_feature_agent_dashboard::open(s, tx);
+}
+
+/// Opens the dashboard once on interactive startup so it is the fork's default UI.
+/// Headless scenes/snapshots, Settings windows, `--session`, and `--home` keep their routes.
+pub(crate) fn startup(s: &mut App, tx: &mut Tx) -> bool {
+    if s.dashboard().startup_done {
+        return false;
+    }
+    let skip = crate::headless()
+        || s.window.is_settings()
+        || crate::flag("--home")
+        || crate::arg("--session").is_some();
+    if skip {
+        s.dashboard_mut().startup_done = true;
+        return false;
+    }
+    if crate::launch::waiting(s) || crate::launch::offline(s) || s.dashboard_server().is_none() {
+        return false;
+    }
+    s.dashboard_mut().startup_done = true;
+    opencode_feature_agent_dashboard::open(s, tx);
+    true
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
