@@ -75,12 +75,7 @@ pub fn key(host: &mut dyn AgentDashboardHost, ev: &KeyEvent, tx: &mut Tx) -> boo
             if browse {
                 run(host, Event::MoveColumn(8), tx);
             } else {
-                let len = host
-                    .dashboard()
-                    .snapshot
-                    .as_ref()
-                    .map(|s| crate::model::lens_rows(s, host.dashboard().lens).len())
-                    .unwrap_or(0);
+                let len = crate::remote::rows_or_local(host.dashboard(), host.dashboard().lens).len();
                 if len > 0 {
                     run(host, Event::SelectLensRow(len - 1), tx);
                 }

@@ -165,20 +165,35 @@ pub fn project_by_name<'a>(snapshot: &'a Value, name: &str) -> Option<&'a Value>
         .find(|p| text(p, "name") == name)
 }
 
+fn expand_home(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix("~/") {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !home.is_empty() {
+            return format!("{}/{}", home.trim_end_matches(['/', '\\']), rest);
+        }
+    }
+    path.to_owned()
+}
+
 fn project_for_feature(snapshot: &Value, feature: &Value) -> String {
-    let file = text(feature, "featuresFile");
+    let file = expand_home(text(feature, "featuresFile"));
     if !file.is_empty()
         && let Some(project) = array(snapshot, "projects").iter().find(|p| {
-            let path = text(p, "path").trim_end_matches('/');
-            !path.is_empty() && file.starts_with(path)
+            let raw = expand_home(text(p, "path"));
+            let path = raw.trim_end_matches(['/', '\\']);
+            !path.is_empty()
+                && (file == path
+                    || file
+                        .strip_prefix(path)
+                        .is_some_and(|rest| rest.starts_with('/') || rest.starts_with('\\')))
         })
     {
         return text(project, "name").to_owned();
     }
-    project_names(snapshot)
-        .into_iter()
-        .next()
-        .unwrap_or_default()
+    String::new()
 }
 
 fn phase_state(phase: &Value) -> String {
@@ -236,8 +251,117 @@ fn planning_state(packet: &Value) -> String {
     }
 }
 
-fn task_blocker(task: &Value) -> String {
+fn valid_approval_digest(task: &Value) -> bool {
+    let digest = text(task, "approvalDigest");
+    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn capacity_blocker(snapshot: &Value, task: &Value) -> String {
+    if let Some(wait) = task.get("capacityWait").and_then(Value::as_str)
+        && !wait.is_empty()
+    {
+        return format!("Waiting for {wait}");
+    }
+    if text(task, "state") != "QUEUED" || !valid_approval_digest(task) || !flag(task, "parentApproved") {
+        return String::new();
+    }
+    let harness = text(task, "harness");
+    let pref = text(task, "prefHarness");
+    let pool = text(task, "pool");
+    let running: Vec<&Value> = array(snapshot, "tasks")
+        .iter()
+        .filter(|item| text(item, "state") == "RUNNING")
+        .collect();
+    let pool_cap = match pool {
+        "agy-gemini" | "agy-review" | "qwen-local" => Some((pool, 1usize)),
+        _ => None,
+    };
+    if let Some((name, cap)) = pool_cap {
+        let count = running.iter().filter(|item| text(item, "pool") == name).count();
+        if count >= cap {
+            return format!("Waiting for {name} slot");
+        }
+    }
+    let target_harness = if !harness.is_empty() {
+        harness
+    } else if !pref.is_empty() && pref != "auto" {
+        pref
+    } else {
+        ""
+    };
+    let cap = match target_harness {
+        "agy" => Some(2usize),
+        "codex" | "opencode" => Some(1),
+        _ => None,
+    };
+    if let Some(cap) = cap {
+        let count = running
+            .iter()
+            .filter(|item| {
+                let item_harness = text(item, "harness");
+                let item_pref = text(item, "prefHarness");
+                item_harness == target_harness
+                    || (item_harness.is_empty()
+                        && (item_pref == target_harness
+                            || (text(item, "pool").is_empty() && target_harness == "opencode")))
+            })
+            .count();
+        if count >= cap {
+            return format!("Waiting for {target_harness} slot");
+        }
+    }
+    String::new()
+}
+
+fn dag_blocker(snapshot: &Value, project: &str, id: &str) -> String {
+    let mut blockers = Vec::new();
+    for graph in array(snapshot, "dags")
+        .iter()
+        .filter(|graph| text(graph, "project") == project)
+    {
+        for edge in array(graph, "edges") {
+            let kind = text(edge, "kind");
+            if kind != "task" && kind != "DEPENDS" && kind != "depends" {
+                continue;
+            }
+            if text(edge, "to") != id {
+                continue;
+            }
+            let from = text(edge, "from");
+            if from.is_empty() {
+                continue;
+            }
+            let source_done = array(graph, "nodes")
+                .iter()
+                .find(|node| text(node, "id") == from)
+                .is_some_and(|node| text(node, "state") == "DONE");
+            if !source_done {
+                blockers.push(from.to_owned());
+            }
+        }
+    }
+    blockers.sort();
+    blockers.dedup();
+    if blockers.is_empty() {
+        String::new()
+    } else {
+        format!("Blocked by {}", blockers.join(", "))
+    }
+}
+
+fn task_blocker(snapshot: &Value, task: &Value) -> String {
     let state = text(task, "state");
+    let project = project_by_name(snapshot, text(task, "project"));
+    if let Some(project) = project
+        && !flag(project, "available")
+    {
+        let reason = text(project, "unavailableReason");
+        return if reason.is_empty() {
+            "Project unavailable".into()
+        } else {
+            format!("Project unavailable: {reason}")
+        };
+    }
     if state == "SUBMITTED" {
         return "Awaiting PR reconciliation".into();
     }
@@ -247,10 +371,30 @@ fn task_blocker(task: &Value) -> String {
     if state == "FAILED" {
         return "Inspect failure".into();
     }
+    let parent = if flag(task, "parentApproved") {
+        String::new()
+    } else if matches!(state, "DRAFT" | "QUEUED" | "RUNNING" | "REVIEW") {
+        "Parent phase is not approved".into()
+    } else {
+        String::new()
+    };
+    if !parent.is_empty() {
+        return parent;
+    }
     if matches!(state, "DRAFT" | "QUEUED") && text(task, "approvalDigest").is_empty() {
         return "Awaiting approval for current inputs".into();
     }
-    String::new()
+    if matches!(state, "DRAFT" | "QUEUED")
+        && !text(task, "approvalDigest").is_empty()
+        && !valid_approval_digest(task)
+    {
+        return "Approval digest is stale or invalid".into();
+    }
+    let capacity = capacity_blocker(snapshot, task);
+    if !capacity.is_empty() {
+        return capacity;
+    }
+    dag_blocker(snapshot, text(task, "project"), text(task, "id"))
 }
 
 impl LensRow {
@@ -325,7 +469,7 @@ fn task_rows(snapshot: &Value) -> Vec<LensRow> {
                 },
             )
             .revision(text(task, "revision"))
-            .blocker(&task_blocker(task))
+            .blocker(&task_blocker(snapshot, task))
         })
         .collect()
 }
@@ -364,10 +508,16 @@ fn planning_rows(snapshot: &Value) -> Vec<LensRow> {
 }
 
 fn feature_rows(snapshot: &Value) -> Vec<LensRow> {
+    let names = project_names(snapshot);
     array(snapshot, "features")
         .iter()
         .map(|feature| {
-            let project = project_for_feature(snapshot, feature);
+            let matched = project_for_feature(snapshot, feature);
+            let project = if matched.is_empty() {
+                names.first().cloned().unwrap_or_default()
+            } else {
+                matched
+            };
             let id = text(feature, "id");
             let blocker = if flag(feature, "staleInputs") {
                 "Stale inputs"

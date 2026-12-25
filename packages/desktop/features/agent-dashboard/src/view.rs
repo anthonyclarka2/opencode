@@ -7,7 +7,7 @@ use crate::detail;
 use crate::editor;
 use crate::host::AgentDashboardHost;
 use crate::miller;
-use crate::model::{Lens, LensRow, array, lens_rows};
+use crate::model::{Lens, LensRow, array};
 use crate::selection;
 use crate::state::LoadPhase;
 use crate::stream;
@@ -273,12 +273,7 @@ fn lens_list<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, lens: Lens, rows: 
 
 fn lens_page<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2]) -> El {
     let lens = s.dashboard().lens;
-    let rows = s
-        .dashboard()
-        .snapshot
-        .as_ref()
-        .map(|snapshot| lens_rows(snapshot, lens))
-        .unwrap_or_default();
+    let rows = crate::remote::rows_or_local(s.dashboard(), lens);
     let wide = panel_sz[0] >= 760.0;
     let list_w = (panel_sz[0] * 0.34).clamp(280.0, 380.0);
     let list = lens_list::<H>(s, p, lens, &rows);
@@ -366,7 +361,7 @@ fn footer_label(snapshot: Option<&serde_json::Value>) -> &'static str {
     if read_only {
         "Read-only workspace · no writes, launches, or forge calls"
     } else {
-        "Server plugin writer · guarded saves, local runs, and approvals · no forge calls"
+        "Server plugin writer · guarded saves, runs, approvals, forge, and planning actions"
     }
 }
 

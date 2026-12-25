@@ -27,12 +27,12 @@ pub fn has_live_run(snapshot: &Value) -> bool {
             .any(|run| field(run, "status") == "running")
 }
 
-/// Time-gated live refresh while a run is active.
+const LIVE_POLL_MS: u64 = 600;
+const IDLE_POLL_MS: u64 = 5_000;
+
+/// Time-gated refresh: fast while a run is active, slower while idle so external Org/plan edits appear.
 pub fn poll_due(state: &crate::State) -> bool {
-    let Some(snapshot) = state.snapshot.as_ref() else {
-        return false;
-    };
-    if !has_live_run(snapshot) {
+    if state.snapshot.is_none() {
         return false;
     }
     match state.next_refresh {
@@ -41,17 +41,18 @@ pub fn poll_due(state: &crate::State) -> bool {
     }
 }
 
-/// Schedule the next live poll (or clear it when no run is active).
+/// Schedule the next poll (fast live refresh, slower idle revision refresh).
 pub fn after_fetch(state: &mut crate::State) {
-    let live = state
-        .snapshot
-        .as_ref()
-        .is_some_and(has_live_run);
-    state.next_refresh = if live && !state.fixture {
-        Some(Instant::now() + Duration::from_millis(600))
+    if state.fixture {
+        state.next_refresh = None;
+        return;
+    }
+    let delay = if state.snapshot.as_ref().is_some_and(has_live_run) {
+        Duration::from_millis(LIVE_POLL_MS)
     } else {
-        None
+        Duration::from_millis(IDLE_POLL_MS)
     };
+    state.next_refresh = Some(Instant::now() + delay);
 }
 
 fn auto_projects(snapshot: &Value) -> &[Value] {

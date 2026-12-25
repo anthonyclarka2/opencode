@@ -33,6 +33,7 @@ pub enum ActionPhase {
     Idle,
     Saving {
         request_id: u64,
+        snapshot: String,
     },
     Previewing {
         request_id: u64,
@@ -63,7 +64,7 @@ impl ActionPhase {
 
     pub fn request_id(&self) -> Option<u64> {
         match self {
-            Self::Saving { request_id }
+            Self::Saving { request_id, .. }
             | Self::Previewing { request_id }
             | Self::PreviewReady { request_id, .. }
             | Self::Approving { request_id, .. } => Some(*request_id),
@@ -267,7 +268,7 @@ pub fn seed_dirty(state: &mut State) {
     }
 }
 
-fn request_reload(state: &mut State) {
+pub(crate) fn request_reload(state: &mut State) {
     if state.snapshot.is_some() && !state.fixture {
         state.load = LoadPhase::Loading;
         state.in_flight = false;
@@ -283,8 +284,12 @@ pub fn apply_outcome(state: &mut State, outcome: ActionOutcome) -> Effect {
     match outcome.kind {
         ActionKind::Save => match outcome.result {
             Ok(ActionSuccess::Saved { revision }) => {
-                state.editor_base = state.editor.text.clone();
-                state.dirty_editor = false;
+                let snapshot = match &state.action {
+                    ActionPhase::Saving { snapshot, .. } => snapshot.clone(),
+                    _ => state.editor.text.clone(),
+                };
+                state.editor_base = snapshot;
+                state.dirty_editor = state.editor.text != state.editor_base;
                 if let (Some(target), Some(revision)) = (state.editor_target.as_mut(), revision) {
                     target.revision = revision;
                 }
@@ -292,6 +297,14 @@ pub fn apply_outcome(state: &mut State, outcome: ActionOutcome) -> Effect {
                     message: "Saved to Org through the server plugin".into(),
                 };
                 request_reload(state);
+                if selected_task_key(state).is_some_and(|(project, id)| {
+                    state
+                        .editor_target
+                        .as_ref()
+                        .is_none_or(|target| target.project != project || target.id != id)
+                }) {
+                    sync(state);
+                }
                 Effect::Redraw
             }
             Err(failure) => {
