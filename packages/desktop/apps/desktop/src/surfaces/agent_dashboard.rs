@@ -1,5 +1,5 @@
 //! Desktop host adapter implementing `AgentDashboardHost` and `Feature<App>` for the
-//! read-only Agent Dashboard view (`features/agent-dashboard`).
+//! Agent Dashboard view (`features/agent-dashboard`).
 
 #![deny(unsafe_code)]
 
@@ -93,7 +93,7 @@ impl Feature<App> for AgentDashboardFeature {
                 crate::commands::order::AGENT_DASHBOARD,
                 |s, tx| opencode_feature_agent_dashboard::open(s, tx),
             )
-            .describe("Open the read-only Agent Dashboard workspace")
+            .describe("Open the Agent Dashboard workspace")
             .keybind("alt+shift+mod+d")
             .section("view"),
         );
@@ -113,7 +113,7 @@ pub fn open(s: &mut App, tx: &mut Tx) {
 }
 
 /// Opens the dashboard once on interactive startup so it is the fork's default UI.
-/// Headless scenes/snapshots, Settings windows, `--session`, and `--home` keep their routes.
+/// Restored Session/Draft routes, Settings windows, `--session`, and `--home` keep their routes.
 pub(crate) fn startup(s: &mut App, tx: &mut Tx) -> bool {
     if s.dashboard().startup_done {
         return false;
@@ -123,6 +123,18 @@ pub(crate) fn startup(s: &mut App, tx: &mut Tx) -> bool {
         || crate::flag("--home")
         || crate::arg("--session").is_some();
     if skip {
+        s.dashboard_mut().startup_done = true;
+        return false;
+    }
+    let hydrated = s
+        .kernel
+        .slots
+        .try_untracked(&crate::restore::RESTORE)
+        .is_some_and(|restore| restore.hydrated());
+    if !hydrated {
+        return false;
+    }
+    if *s.route != Route::Home {
         s.dashboard_mut().startup_done = true;
         return false;
     }

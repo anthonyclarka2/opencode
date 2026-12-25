@@ -96,9 +96,9 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
     };
     let Some(target) = state.detail.as_ref() else {
         let message = if state.lens == Lens::Browse {
-            "Select a project, phase, or task to inspect read-only detail."
+            "Select a project, phase, or task to inspect detail."
         } else {
-            "Select a row to inspect read-only detail."
+            "Select a row to inspect detail."
         };
         return col()
             .w_full()
@@ -137,6 +137,9 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     "Unavailable",
                     field(value, "unavailableReason"),
                 ));
+            }
+            if let Some(controls) = crate::controls::project_controls::<H>(s, p, project) {
+                fields.push(controls);
             }
             col()
                 .w_full()
@@ -219,6 +222,18 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     fields.push(ui::field_row(p, label, field(task, key)));
                 }
             }
+            if let Some(detail) = state
+                .remote
+                .detail_for(&DetailTarget::Task { project: project.clone(), id: id.clone() }.key())
+            {
+                let runs = detail.get("runs").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+                let notices = detail.get("notices").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+                fields.push(ui::field_row(
+                    p,
+                    "Server detail",
+                    format!("{runs} runs · {notices} notices · revision {}", field(detail, "revision")),
+                ));
+            }
             fields.push(ui::section_title(p, "Instruction"));
             fields.push(ui::block(p, "Markdown", markdown, false));
             fields.push(ui::section_title(p, "Implementation"));
@@ -283,6 +298,9 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     false,
                 ));
             }
+            if let Some(controls) = crate::controls::phase_controls::<H>(s, p, project, phase, value) {
+                fields.push(controls);
+            }
             col()
                 .w_full()
                 .grow(1.0)
@@ -332,6 +350,9 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     field(packet, "reviewReport"),
                     false,
                 ));
+            }
+            if let Some(controls) = crate::controls::planning_controls::<H>(s, p, project, id, packet) {
+                fields.push(controls);
             }
             col()
                 .w_full()

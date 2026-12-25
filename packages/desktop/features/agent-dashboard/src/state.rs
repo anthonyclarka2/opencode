@@ -60,6 +60,8 @@ pub struct State {
     pub action_seq: u64,
     pub editor_results: Arc<Mutex<Vec<ActionOutcome>>>,
     pub control: ControlState,
+    pub r5: crate::r5::R5State,
+    pub remote: crate::remote::RemoteState,
     pub log: LogState,
     pub next_refresh: Option<rune::time::Instant>,
     pub request_id: u64,
@@ -94,6 +96,8 @@ impl Default for State {
             action_seq: 0,
             editor_results: Arc::new(Mutex::new(Vec::new())),
             control: ControlState::default(),
+            r5: crate::r5::R5State::default(),
+            remote: crate::remote::RemoteState::default(),
             log: LogState::default(),
             next_refresh: None,
             request_id: 0,
@@ -167,11 +171,7 @@ fn task_list(state: &State, project: &str, phase: &str) -> Vec<String> {
 }
 
 fn lens_len(state: &State) -> usize {
-    state
-        .snapshot
-        .as_ref()
-        .map(|snapshot| lens_rows(snapshot, state.lens).len())
-        .unwrap_or(0)
+    crate::remote::rows_or_local(state, state.lens).len()
 }
 
 fn project_row_key(name: &str) -> String {
@@ -203,11 +203,9 @@ fn reveal_current(state: &State) -> Effect {
             row,
         }
     } else {
-        let row = state.snapshot.as_ref().and_then(|snapshot| {
-            lens_rows(snapshot, state.lens)
-                .get(state.lens_row)
-                .map(|r| r.target.key())
-        });
+        let row = crate::remote::rows_or_local(state, state.lens)
+            .get(state.lens_row)
+            .map(|r| r.target.key());
         Effect::Reveal { column: 0, row }
     }
 }
@@ -253,7 +251,7 @@ pub(crate) fn normalize_selection(state: &mut State) {
         state.detail = None;
     }
     if state.lens.is_secondary() {
-        let len = lens_rows(&snapshot, state.lens).len();
+        let len = crate::remote::rows_or_local(state, state.lens).len();
         state.lens_row = state.lens_row.min(len.saturating_sub(1));
     }
 }
@@ -308,10 +306,7 @@ fn select_lens(state: &mut State, lens: Lens) -> Effect {
     state.focus_requested = true;
     normalize_selection(state);
     if lens.is_secondary() {
-        let snapshot = state.snapshot.clone();
-        if let Some(snapshot) = snapshot
-            && let Some(row) = lens_rows(&snapshot, lens).first()
-        {
+        if let Some(row) = crate::remote::rows_or_local(state, lens).first() {
             state.detail = Some(row.target.clone());
         }
     } else if let Some(project) = state.project.clone()
@@ -340,10 +335,7 @@ fn move_lens_row(state: &mut State, delta: i32) -> Effect {
     let current = state.lens_row.min(len - 1) as i32;
     let next = (current + delta).clamp(0, (len - 1) as i32) as usize;
     state.lens_row = next;
-    let snapshot = state.snapshot.clone();
-    if let Some(snapshot) = snapshot
-        && let Some(row) = lens_rows(&snapshot, state.lens).get(next)
-    {
+    if let Some(row) = crate::remote::rows_or_local(state, state.lens).get(next) {
         state.detail = Some(row.target.clone());
     }
     reveal_current(state)
@@ -477,7 +469,7 @@ fn activate(state: &mut State) -> Effect {
     if state.lens.is_secondary() {
         let snapshot = state.snapshot.clone();
         if let Some(snapshot) = snapshot
-            && let Some(row) = lens_rows(&snapshot, state.lens)
+            && let Some(row) = crate::remote::rows_or_local(state, state.lens)
                 .get(state.lens_row)
                 .cloned()
         {
@@ -672,10 +664,7 @@ pub fn step(state: &mut State, event: Event) -> Effect {
         }
         Event::SelectLensRow(index) => {
             state.lens_row = index;
-            let snapshot = state.snapshot.clone();
-            if let Some(snapshot) = snapshot
-                && let Some(row) = lens_rows(&snapshot, state.lens).get(index)
-            {
+            if let Some(row) = crate::remote::rows_or_local(state, state.lens).get(index) {
                 state.detail = Some(row.target.clone());
                 if let DetailTarget::Notice { .. } = row.target {
                     // selecting previews the notice; Activate opens its guarded target
@@ -720,7 +709,7 @@ pub fn step(state: &mut State, event: Event) -> Effect {
             sync_editor = false;
             if !state.action.busy() && state.dirty_editor && state.editor_target.is_some() {
                 state.approval_preview = None;
-                state.action = ActionPhase::Saving { request_id };
+                state.action = ActionPhase::Saving { request_id, snapshot: state.editor.text.clone() };
                 Effect::Redraw
             } else {
                 Effect::None

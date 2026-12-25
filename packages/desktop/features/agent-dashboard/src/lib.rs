@@ -17,6 +17,8 @@ pub mod lifecycle;
 pub mod miller;
 pub mod model;
 pub mod notices;
+pub mod r5;
+pub mod remote;
 pub mod selection;
 pub mod state;
 pub mod stream;
@@ -82,8 +84,11 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
         }
         changed = true;
     }
+    changed |= r5::poll(host, tx);
+    changed |= remote::poll(host, tx);
 
     if host.is_dashboard_route() {
+        remote::drive(host, tx);
         if host.dashboard_untracked().focus_requested {
             host.dashboard_mut().focus_requested = false;
             tx.focus("agent-dashboard", true);

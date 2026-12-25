@@ -133,4 +133,22 @@ impl Server {
     ) -> Result<Value, DashboardCommandError> {
         self.agent_dashboard_command("preview", directory, query).await
     }
+
+    /// Calls the server-projected `agent-dashboard.list` lens rows endpoint.
+    pub async fn agent_dashboard_list(
+        &self,
+        directory: &str,
+        query: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("list", directory, query).await
+    }
+
+    /// Calls the server-projected `agent-dashboard.detail` endpoint.
+    pub async fn agent_dashboard_detail(
+        &self,
+        directory: &str,
+        query: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("detail", directory, query).await
+    }
 }

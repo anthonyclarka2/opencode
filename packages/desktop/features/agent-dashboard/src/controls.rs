@@ -14,7 +14,7 @@ mod control_fixture;
 #[path = "control_ui.rs"]
 mod control_ui;
 
-pub use control_ui::task_controls;
+pub use control_ui::{phase_controls, planning_controls, project_controls, task_controls};
 use control_fixture::{
     fixture_cancel, fixture_complete, fixture_pause_auto, fixture_preview, fixture_recover, fixture_requeue,
     fixture_run, fixture_set_auto,
