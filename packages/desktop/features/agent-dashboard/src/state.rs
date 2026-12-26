@@ -5,11 +5,8 @@ use std::sync::{Arc, Mutex};
 use rune::TextEdit;
 use serde_json::Value;
 
-use crate::editor::{
-    self, ActionOutcome, ActionPhase, ApprovalPreviewState, EditorTarget,
-};
-
 use crate::controls::{self, ControlOutcome, ControlState};
+use crate::editor::{self, ActionOutcome, ActionPhase, ApprovalPreviewState, EditorTarget};
 use crate::model::{
     DetailTarget, Lens, array, lens_rows, notice_target, phase_ids, project_names, task_ids, text,
 };
@@ -63,6 +60,7 @@ pub struct State {
     pub r5: crate::r5::R5State,
     pub remote: crate::remote::RemoteState,
     pub log: LogState,
+    pub workspace: crate::layout::WorkspaceState,
     pub next_refresh: Option<rune::time::Instant>,
     pub request_id: u64,
     pub in_flight: bool,
@@ -99,6 +97,7 @@ impl Default for State {
             r5: crate::r5::R5State::default(),
             remote: crate::remote::RemoteState::default(),
             log: LogState::default(),
+            workspace: crate::layout::WorkspaceState::default(),
             next_refresh: None,
             request_id: 0,
             in_flight: false,
@@ -137,6 +136,10 @@ pub enum Event {
     ClearPreview,
     ControlDone(ControlOutcome),
     FocusTask { project: String, id: String },
+    ToggleSplit,
+    SetSplitTab(crate::layout::SplitPaneTab),
+    ToggleSplitExpanded,
+    SetColumnWidthMode(crate::layout::ColumnWidthMode),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -623,6 +626,8 @@ pub fn step(state: &mut State, event: Event) -> Effect {
             state.in_flight = false;
             match outcome.result {
                 Ok(snapshot) => {
+                    state.workspace.capabilities =
+                        crate::layout::WorkspaceCapabilities::from_snapshot(&snapshot);
                     state.snapshot = Some(snapshot);
                     state.load = LoadPhase::Ready;
                     state.error = None;
@@ -709,7 +714,10 @@ pub fn step(state: &mut State, event: Event) -> Effect {
             sync_editor = false;
             if !state.action.busy() && state.dirty_editor && state.editor_target.is_some() {
                 state.approval_preview = None;
-                state.action = ActionPhase::Saving { request_id, snapshot: state.editor.text.clone() };
+                state.action = ActionPhase::Saving {
+                    request_id,
+                    snapshot: state.editor.text.clone(),
+                };
                 Effect::Redraw
             } else {
                 Effect::None
@@ -765,6 +773,13 @@ pub fn step(state: &mut State, event: Event) -> Effect {
         }
         Event::FocusTask { project, id } => {
             open_target_from_notice(state, &DetailTarget::Task { project, id })
+        }
+        Event::ToggleSplit
+        | Event::SetSplitTab(_)
+        | Event::ToggleSplitExpanded
+        | Event::SetColumnWidthMode(_) => {
+            sync_editor = false;
+            crate::layout::step_event(&mut state.workspace, &event)
         }
     };
     if sync_editor {

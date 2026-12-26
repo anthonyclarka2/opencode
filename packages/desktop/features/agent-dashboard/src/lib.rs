@@ -13,6 +13,7 @@ pub mod detail;
 pub mod editor;
 pub mod fixture;
 pub mod host;
+pub mod layout;
 pub mod lifecycle;
 pub mod miller;
 pub mod model;
@@ -24,6 +25,14 @@ pub mod state;
 pub mod stream;
 pub mod ui;
 pub mod view;
+
+// Wave 2/3 parallel module extension seams (keep hub edits isolated to `layout.rs` slots):
+// - Phase 8: `toolbar` (`UI8-T1`), `stage_bar` (`UI8-T3` -> `layout::stage_bar_slot`),
+//   `laser` (`UI8-T4` -> `layout::workspace` overlay).
+// - Phase 9: `queue_view` (`UI9-T3` -> lens / queue workspace view).
+// - Phase 10: `agents_pane`, `config_pane` (`UI10-T3` -> `layout::split_tab_body`).
+// - Phase 11: `project_log_pane`, `context_pane` (`UI11-T3` -> `layout::split_tab_body`).
+// - Phase 12: `workflows_ui` (`UI12-T3` -> authoring wizard + terminal-dock `$EDITOR` handoff).
 
 pub use host::AgentDashboardHost;
 pub use model::{DetailTarget, Lens};
