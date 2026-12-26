@@ -1,10 +1,126 @@
-# Scheme research for native desktop
+# Scheme and TypeScript parity research
 
-This note extends [draft 02](scheme-first.md) on `feature/scheme` at `cbe8d87d`. It takes precedence for trust and command results.
+[Design draft 03](scheme-first.md) sets the product goal. This investigation used `feature/scheme` at `b7c315c1`, Bun 1.5.0, Effect 4.1.0 and Apple silicon. The six sections below supersede the desktop-only implementation order. Earlier worker measurements remain relevant to isolation.
 
 ## Decision
 
-Support personal scripts and third-party plugins as separate trust levels from the first milestone. Keep the same Scheme bindings for both. The following enforcement rules are proposals.
+**Start with one built-in behavior that can switch languages without changing its consumers.** Compare BiwaScheme on the JavaScript host with Steel through Node-API. Retain the Rust and Wasm experiments for hosts that need them. No runtime has yet demonstrated full parity.
+
+The strongest result came from the existing verbosity test. A temporary Scheme replacement passed all 28 assertions with the original test and host services. A feature-specific JavaScript adapter still performed model lookup and applied the result. Removing that dependency is the next acceptance criterion.
+
+The new experiments used disposable local probes. This change adds no production binding, package dependency or permanent test. The [existing harness](../research/steel/) covers the earlier desktop and isolation experiments only.
+
+## A. Embedding and runtime selection
+
+[Bun recommends Node-API for native code](https://bun.com/docs/runtime/ffi) and labels its FFI experimental. OpenCode already isolates Bun-specific code in files such as [host.bun.ts](../packages/core/src/config/host.bun.ts). For a native candidate, keep the interpreter behind one addon boundary shared by Bun and Node. Test the actual [Node-API subset in Bun](https://bun.com/docs/runtime/node-api) before relying on a particular callback or cleanup API.
+
+### Local comparison
+
+I implemented [`todoMarker`](../packages/tui/src/util/todo.ts#L25) once in Scheme and compared it with the imported TypeScript function. Four statuses and two display modes produced eight cases.
+
+```scheme
+(define (marker status ascii)
+  (cond ((string=? status "completed") (if ascii "[x]" "[✓]"))
+        ((string=? status "in_progress") (if ascii "[>]" "[•]"))
+        ((string=? status "cancelled") "[-]")
+        (else "[ ]")))
+```
+
+| Route                     | Observed result                                                                                                              | What the probe did not show                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| BiwaScheme 0.8.3 in Bun   | All eight strings matched through `invoke_closure`.                                                                          | UI rendering, isolated globals or safe execution of arbitrary scripts. |
+| Steel 0.8.3 via `bun:ffi` | Eight matches and eight synchronous JS callbacks after Scheme returned.                                                      | Asynchronous callbacks, reentrancy or production stability.            |
+| Steel via Node-API        | A small C addon called the same Rust library. Eight matches in Bun. Node also returned the expected eight marker characters. | Native packaging, cleanup during shutdown or cross-thread callbacks.   |
+
+The native probes encoded status and display mode as an integer. Rust verified the brackets and returned the middle Unicode scalar. The caller reconstructed the marker. This tests the decision and a narrow ABI. It does not measure general string transfer or compare speed.
+
+### Reconsidering Steel
+
+| Candidate                                                                | Reason to keep it                                                                                | Decision or unanswered question                                                                                                                                                    |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Steel](https://github.com/mattwparas/steel)                             | Rust embedding, first-hand worker results and a working native addon probe.                      | Retain for Rune and the native comparison. Test the complete hook with scoped calls, source spans and interruption before selecting it for Bun.                                    |
+| [BiwaScheme](https://www.biwascheme.org/doc/reference.html)              | JavaScript interop and direct access to host callbacks made the first built-in experiment small. | Lead the trusted Bun prototype. Two interpreter instances from the same module shared a top-level definition. Test separate realms and cleanup before running independent sources. |
+| [Gambit](https://gambitscheme.org/latest/manual/)                        | Its C and JavaScript compilation targets offer a build-time route for shared source.             | Evaluate if runtime startup or distribution blocks the interpreters. Measure generated size, source locations and live replacement. No local build yet.                            |
+| [GNU Guile](https://www.gnu.org/software/guile/manual/guile.pdf#page=85) | Its C embedding interface offers another native route.                                           | Defer until a concrete library or language requirement justifies another native dependency. No Bun or desktop integration tested.                                                  |
+
+Use a portable Scheme subset for feature code. Hide regex, host objects and asynchronous calls behind small documented libraries. The marker ran unchanged. The verbosity prototype used BiwaScheme-specific `regexp-exec` and `js-call`. It is not evidence of source compatibility with Steel.
+
+Compare release startup, repeated calls, native packaging, Scheme diagnostics, allocation and teardown on identical workloads. Disqualify any integration that needs application code to branch on the implementation language. Avoid maintaining two dialect-specific versions of a feature.
+
+## B. Bidirectional calls and data
+
+A Bun probe passed a JavaScript object to a Scheme closure. Scheme used `js-ref`, `js-obj` and `js-call` to return a host Promise. Unicode, false and a nested array containing null, zero and an empty string survived the round trip. The nested array retained JavaScript identity. A second interpreter could read a top-level sentinel defined by the first.
+
+These observations rule out using a new interpreter object as the sole boundary between authors. An unrestricted JavaScript reference also carries the authority of that object. For independent environments, send validated values and scoped handles. Test mutation and cross-source leakage separately.
+
+| Value or operation      | Proposed mapping                                                                                                   | Required negative case                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| Objects and arrays      | Use schema-named record fields and ordered vectors. Validate at the receiving boundary.                            | Reject an invalid record before executing a hook.                   |
+| Missing, null and false | Preserve absence separately from explicit null and Scheme `#f`.                                                    | A variant with explicit null must suppress the verbosity default.   |
+| IDs, numbers and bytes  | Preserve opaque IDs. Use the schema encoding for exact integers and byte buffers.                                  | Reject precision loss, invalid encoding and stale IDs.              |
+| Closures and callbacks  | Retain procedures in their VM. Scope handles by owner, generation and registration.                                | Drop late callbacks after disposal. Never reenter a borrowed VM.    |
+| Failures and streams    | Map declared errors by tag. Carry source spans in local diagnostics. Bound stream demand and support cancellation. | A defect cannot leak a stack trace or keep a closed location alive. |
+
+For native calls, confine each VM to its owner. Queue asynchronous replies to the JS thread using a verified [Node-API thread-safe function](https://nodejs.org/api/n-api.html#asynchronous-thread-safe-function-calls) or a message channel. Keep native values alive only as long as the registration. Validate shutdown with pending requests before adopting this route.
+
+## C. Effect integration
+
+Keep services, scheduling, interruption and finalizers in the host. Follow the [Promise adapter](../packages/plugin/src/promise/adapter.ts#L134), [scoped RPC registration](../packages/plugin/src/effect/rpc.ts#L25) and [core lifecycle](../packages/core/src/rpc.ts#L74).
+
+1. Acquire a registration in the current Effect scope. Give Scheme only the capabilities the feature needs.
+2. Resolve the service in the calling location. Pass a bounded request and an invocation ID. Keep synchronous UI predicates on cached host state.
+3. For a Promise, forward the `AbortSignal` from `Effect.tryPromise`. For a callback, connect interruption to cancellation and unsubscribe exactly once.
+4. Apply a validated result only while its owner and generation remain active. Preserve hook order and distinguish declared failure, interruption and defect.
+5. On scope closure, cancel pending calls, release registrations and drop interpreter references. Terminate a supervised worker if it ignores cancellation.
+
+The BiwaScheme probe used `Effect.scoped`, `acquireRelease` and `tryPromise`. One success, one rejected Promise and one interrupted request ran three finalizers. The host saw one abort. Resolving the pending Promise afterward did not change the interrupted exit. This does not prove preemption of CPU-bound Scheme or prevention of late application writes.
+
+## D. Shared contracts and generation
+
+Keep each domain's current source of truth. No single schema describes all of OpenCode.
+
+| Existing owner                                                                                                          | Scheme integration                                                                                                               | Parity check                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [RPC definitions](../packages/schema/src/rpc.ts#L13) and [server dispatcher](../packages/server/src/handlers/rpc.ts#L7) | Start with portable methods using JSON Schema. Reuse the [core validator](../packages/core/src/rpc.ts#L112) for both directions. | Call both implementations with the same valid and invalid inputs. Compare encoded output, missing output, error tags and disposal. |
+| [Client generator](../packages/client/script/generate.ts#L61)                                                           | Add an emitter for a small set of compiled public operations. Keep wire names stable and generate Scheme names and docs.         | Regenerate deterministically. Run the same API fixtures against Promise, Effect and Scheme.                                        |
+| [Session hooks](../packages/plugin/src/effect/session.ts#L24)                                                           | Describe hook inputs, mutation, order and scope explicitly. TypeScript interfaces alone do not provide runtime encoders.         | Return an optional patch. Apply it before the next hook observes the request. Preserve unknown provider options.                   |
+| [Desktop specification](../packages/desktop/crates/opencode-plugin-spec/src/lib.rs#L1)                                  | Generate Scheme descriptors from `contract.json` alongside existing outputs. Use the same service names and capability rules.    | Check coverage, callback lifetime and generated documentation. Do not edit generated declarations.                                 |
+
+Use one small operation before generalizing. Fail generation on name collisions or unsupported encodings. Keep Core services inside Core. The public client should not import server internals. Preserve the [plugin package API rules](../packages/plugin/AGENTS.md).
+
+## E. UI interoperability
+
+**TUI.** [Slot claims](../packages/plugin/src/tui/context.ts#L196) render synchronously. Start with [the todo sidebar](../packages/tui/src/feature-plugins/sidebar/todo.tsx#L6) at its [existing registration](../packages/tui/src/plugin/builtins.ts#L8). Scheme can first produce a view model. Then let Scheme define a keyed tree and event handlers. A Solid adapter owns signals, JSX, focus and disposal. Never wait for an interpreter during render.
+
+Compare empty and collapsed states, remaining count, theme, ASCII fallback, session revert boundaries and persistence after remount. Check keyboard and pointer interaction, narrow layouts, focus restoration and listener counts. A matching helper function proves only the marker behavior.
+
+**Desktop.** Use the [goal contribution](../packages/desktop/plugins/goal/init.js#L85) to compare event refresh, pill visibility, menu actions and clear-command gating. Rune owns nodes and the UI thread. The [command bridge](../packages/desktop/apps/desktop/src/plugin_host/bridge/commands.rs#L36) currently depends on `JsFn`. Separate callback ownership from synchronous availability checks. Compare the same fixture against PsychoScript and Scheme. Neither UI port ran in this investigation.
+
+## F. Incremental adoption
+
+The [verbosity plugin](../packages/core/src/plugin/verbosity.ts#L22) is a useful first feature because it needs a real model service and mutates a shared hook request. Its [existing test](../packages/core/test/plugin/verbosity.test.ts#L114) covers context, compaction, generation and title, provider aliases, excluded models and overrides.
+
+| Bun test configuration                        | Observed result                                     |
+| --------------------------------------------- | --------------------------------------------------- |
+| Unmodified TypeScript implementation          | One pass, 28 assertions.                            |
+| Temporary no-op replacement                   | Failed at the first expected default.               |
+| Temporary BiwaScheme policy with host adapter | One pass, 28 assertions. All four hooks registered. |
+
+Run the baseline with `bun test test/plugin/verbosity.test.ts` from `packages/core`. The comparison used a temporary Bun preload to replace only the implementation at load time. No consumer or test changed. The adapter preserved the plugin ID, obtained `Model.Service`, skipped caller overrides, resolved the variant and applied the returned value. Scheme chose the hook names, normalized provider aliases, checked supported model IDs and returned `"low"` or `#f`.
+
+The test [imports the module directly](../packages/core/test/plugin/verbosity.test.ts#L8). Changing only the [internal registration list](../packages/core/src/plugin/internal.ts#L243) could leave the test exercising TypeScript. Keep the exported plugin object stable. Select its implementation at composition time and verify the selected language in each test run. Also test discovery through the real registry and assert one active registration.
+
+Replace the preload with a general adapter for scoped model lookup and ordered patches. Move the remaining feature decisions into Scheme. Add cancellation, concurrent location, invalid patch and reload cases. The next test outside the plugin API should replace a Core service behind an existing Effect interface. Require the same service consumers, dependency requirements and typed failures.
+
+Promote the feature only after a packaged build passes with the same consumer imports and a reversible selection. Then repeat with a scoped RPC service and the two UI contributions. A future Lua binding can reuse proven contracts without delaying Scheme.
+
+---
+
+## Earlier desktop and isolation research
+
+These experiments cover local scripts and installed plugins. Their findings do not require every first-party feature to use a worker.
+
+### Trust proposals
 
 - **Personal scripts.** The user explicitly selects a personal source outside the project. Permit live edits to that source. Require separate approval for new capabilities.
 - **Third-party plugins.** Bind approval to the exact source snapshot and grants. Require fresh approval for changed code before evaluating it, including macros. Keep the previous approved version active if the user declines an update. Stop it if the user revokes its approval.
@@ -12,11 +128,11 @@ Support personal scripts and third-party plugins as separate trust levels from t
 
 The [runtime privilege check](../packages/desktop/crates/opencode-plugin-runtime/src/capabilities.rs#L104) gives bundled, development, and override plugins all capabilities. Installed user and package plugins lack that privilege. Do not use `Tier::Dev` to represent personal scripts. It would invalidate the compaction denial test.
 
-## Recommendation after the experiments
+### Scope of the earlier recommendation
 
 [Section 6](#6-cross-platform-isolation-strategy) compares supported platform controls and records the first portable Steel experiment.
 
-Use a supervised worker for both trust levels. Keep separate approval rules. Steel 0.8.3 can run the example, but its sandbox alone cannot enforce either policy. Keep third-party execution disabled until the worker isolates imports, processes, memory, and other resources on each supported OS.
+The earlier design used a supervised worker for both external trust levels. Steel 0.8.3 ran the example, but its sandbox alone could not enforce either policy. Keep third-party execution disabled until the selected boundary enforces the policy on each supported OS.
 
 I ran the [standalone harness](../research/steel/Cargo.toml) on macOS with the desktop toolchain (Rust 1.99.1), default Steel features (`std`, `modules`), and a debug build. Five host tests and five macOS worker tests passed. The desktop reader and capability checks use the actual workspace libraries. The window, command queue, and write counter are test fixtures. No live server or user settings were involved.
 
@@ -114,7 +230,7 @@ The [recovery tests](../research/steel/tests/recovery.rs) also caught two defect
 
 ## 6. Cross-platform isolation strategy
 
-**Recommendation.** Prototype one bundled Steel interpreter compiled to `wasm32-wasip1` inside a supervised worker. Use Wasmtime as the first reference runtime. Keep the native worker as a comparison. Neither the current macOS profile nor a successful Wasm build establishes release readiness.
+**Option for restricted plugins.** Run a bundled Steel interpreter compiled to `wasm32-wasip1` inside a supervised worker. Use Wasmtime as the first reference runtime. Keep the native worker as a comparison. Neither the current macOS profile nor a successful Wasm build establishes release readiness.
 
 [Wasmtime supports macOS, Linux and Windows](https://docs.wasmtime.dev/stability-platform-support.html). Its [WASI filesystem model](https://docs.wasmtime.dev/security.html) lets the host withhold directory access. This matters because native Steel previously resolved an unapproved disk import. The same guest policy can also limit process and network access where native sandbox defaults differ.
 
@@ -206,4 +322,4 @@ bash restricted.sh
 
 The scripts print observations. Inspect the individual results, including errors inside Scheme return values. A successful script exit alone does not establish isolation.
 
-**Next experiment.** Deliver the approved snapshot over the existing worker protocol to a Wasmtime guest. Measure a release build and repeat the two-plugin recovery test before desktop integration.
+**Deferred isolation experiment.** Deliver an approved snapshot to a Wasmtime guest and repeat the two-plugin recovery test. The immediate parity milestone is the [built-in substitution](#f-incremental-adoption).
