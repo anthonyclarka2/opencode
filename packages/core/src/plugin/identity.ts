@@ -5,9 +5,10 @@ export * as IdentityPlugin from "./identity.js"
 import { SystemPart } from "@opencode/ai/effect"
 import { define } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
-import { Model } from "@opencode/schema/model"
-import { Context, Effect, Option } from "effect"
+import { Rpc } from "@opencode/schema/rpc"
+import { Context, Effect, Option, Schema } from "effect"
 import { Flag } from "../flag.js"
+import { Model } from "../model.js"
 import source from "./identity.scm" with { type: "text" }
 import { OptimizePlugin } from "./optimize.js"
 import { type SchemeError, stringService } from "./scheme-host.js"
@@ -53,6 +54,18 @@ const make = Effect.gen(function* () {
   })
 })
 
+export const RenderRpc = Rpc.define({
+  id: "experimental.opencode.prompt.identity",
+  methods: {
+    render: {
+      input: Model.Ref,
+      output: Schema.Struct({ text: Schema.String }),
+      errors: { model_not_found: Model.Ref },
+    },
+  },
+  events: {},
+})
+
 export const Plugin = define({
   id: "opencode.prompt.identity",
   effect: Effect.fn("IdentityPlugin")(
@@ -65,6 +78,26 @@ export const Plugin = define({
           event.system.splice(1, 0, SystemPart.make(text))
         }).pipe(Effect.catch(() => Effect.void))
       for (const kind of renderer.kinds) yield* ctx.session.hook(kind, hook)
+      const flags = yield* Effect.serviceOption(Flag.Service)
+      if (Option.isNone(flags) || !(yield* flags.value.enabled("scheme_identity_rpc"))) return
+      const models = yield* Model.Service
+      yield* ctx.rpc
+        .register(RenderRpc, {
+          render: Effect.fnUntraced(function* (ref, context) {
+            const lookup = models
+              .get(ref.providerID, ref.id)
+              .pipe(
+                Effect.flatMap((model) =>
+                  model
+                    ? Effect.succeed(model.name)
+                    : Effect.fail(context.error("model_not_found", "Model not found", ref)),
+                ),
+              )
+            const text = yield* renderer.render(ref, lookup).pipe(Effect.catchTag("SchemeError", Effect.die))
+            return { text }
+          }),
+        })
+        .pipe(Effect.orDie)
     },
     Effect.provideServiceEffect(Service, make),
   ),

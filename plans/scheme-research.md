@@ -165,7 +165,13 @@ On macOS arm64, Bun 1.5.0 built the native CLI and ran both standalone sessions.
 
 6. Check the JSON output for `scheme-smoke` and the exit status for 0. Check for exactly one Responses request per run. Its model must be `gpt-5-nano`, its text verbosity must be `low`, and its prompt must contain one `# Your Model` block with `Scheme Fixture`, `smoke` and `gpt-5-nano`. Check `resourceSpans[].scopeSpans[].spans[].name` in the trace capture for the expected spans.
 
-Repeat the parity check for a scoped RPC service and the two UI contributions. Installation, concurrent packaged locations and reload remain open.
+### Scoped identity RPC
+
+The [identity plugin](../packages/core/src/plugin/identity.ts) registers `experimental.opencode.prompt.identity` with the existing Location RPC service. Opt in before plugin activation with `OPENCODE_FLAGS=scheme_identity_rpc` or `experimental.scheme_identity_rpc: true`. The separate `scheme_identity` flag selects Scheme.
+
+The shared Effect contract for `render` accepts `Model.Ref`, returns `{ text }` and reports `model_not_found` with the requested reference as error data. The handler resolves the named model from the Location catalog. The [tests](../packages/core/test/plugin/identity-rpc.test.ts) boot real Locations and call both renderers through the typed client. They check decoded output and errors, malformed input, caller interruption, plugin scope disposal and Location invalidation while a lookup is pending.
+
+The two UI contributions, streaming, installation, concurrent packaged locations and reload remain open.
 
 ---
 

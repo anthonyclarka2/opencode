@@ -40,6 +40,7 @@ const every = (
   model_speeds: { enabled: false, source: "default" },
   scheme_verbosity: { enabled: false, source: "default" },
   scheme_identity: { enabled: false, source: "default" },
+  scheme_identity_rpc: { enabled: false, source: "default" },
   opencode_api: local,
 })
 
@@ -55,7 +56,7 @@ describe("Flag.resolve", () => {
     )
   })
 
-  test.each(["todo", "model_speeds", "scheme_verbosity", "scheme_identity"] as const)(
+  test.each(["todo", "model_speeds", "scheme_verbosity", "scheme_identity", "scheme_identity_rpc"] as const)(
     "%s is opt-in only: on only when named in OPENCODE_FLAGS or experimental.%s",
     (key) => {
       expect(Flag.resolve({ entries: [], channel: "dev", overrides: "all" })[key]).toEqual({
