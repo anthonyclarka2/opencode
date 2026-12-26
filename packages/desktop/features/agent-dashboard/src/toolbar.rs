@@ -604,12 +604,9 @@ pub fn popover<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> Option<El> {
         return None;
     }
     let editable = state.snapshot.as_ref().is_some_and(editor::editable);
-    let workflows = state.workspace.capabilities.workflows;
     let choice_guard = |label: &str| -> Guard {
         if !editable {
             Err("Dashboard snapshot is read-only".into())
-        } else if !workflows {
-            Err(format!("{label} requires server workflows capability"))
         } else {
             Ok(format!("Start {label} registration workflow"))
         }
@@ -636,7 +633,10 @@ pub fn popover<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> Option<El> {
                     "Existing Project",
                     false,
                     choice_guard("Existing Project"),
-                    |s, tx| close_add_project(s, tx),
+                    |s, tx| {
+                        close_add_project(s, tx);
+                        crate::workflows_ui::open_wizard(s, "existing", tx);
+                    },
                 )
                 .w_full(),
             )
@@ -647,7 +647,10 @@ pub fn popover<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> Option<El> {
                     "New Project",
                     false,
                     choice_guard("New Project"),
-                    |s, tx| close_add_project(s, tx),
+                    |s, tx| {
+                        close_add_project(s, tx);
+                        crate::workflows_ui::open_wizard(s, "new", tx);
+                    },
                 )
                 .w_full(),
             ),

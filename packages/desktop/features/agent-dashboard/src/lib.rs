@@ -33,6 +33,7 @@ pub mod stream;
 pub mod toolbar;
 pub mod ui;
 pub mod view;
+pub mod workflows_ui;
 
 /// 16×16 2×2 grid icon used by the permanent titlebar and sidebar `Dashboard` navigation entry.
 pub static DASHBOARD_ICON: rune::Icon = rune::Icon {
