@@ -26,6 +26,7 @@ pub(crate) const NAV_HOME: &str = "shell-nav-home";
 pub(crate) const NAV_SEARCH: &str = "shell-nav-search";
 pub(crate) const NAV_NEW: &str = "shell-nav-new";
 pub(crate) const NAV_AUTOMATIONS: &str = "shell-nav-automations";
+pub(crate) const NAV_DASHBOARD: &str = "shell-nav-dashboard";
 
 /// Memoized narrow titlebar tabs trigger while the tabs drawer is closed, keyed on active tab
 /// identity/title/status/avatar, Home state, visible tab count, palette, readability, scale, touch, and locale.
@@ -151,12 +152,14 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     let route = rune::Tracked::untracked(&s.route);
     let home_open = *route == Route::Home && *s.gestures.home_open && !settings_open;
     let auto_open = *route == Route::Automations && !settings_open;
+    let dashboard_open = *route == Route::Dashboard && !settings_open;
     let nav_ver = (
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
         opencode_i18n::locale().id(),
         crate::keymap::overrides::version(),
         home_open,
         auto_open,
+        dashboard_open,
         s.search_label(),
     );
     let nav = rune::memo("titlebar-nav", nav_ver, || {
@@ -168,6 +171,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
             .child(home_button(p, home_open))
             .child(search_button(p, s.search_label()))
             .child(automations_button(p, auto_open))
+            .child(dashboard_button(p, dashboard_open))
     });
     let pinned_bar = super::sidebar::pinned_area::horizontal(s, p);
     let (visible_indices, sections) = crate::shell::navigation::tabs::horizontal_strip_indices(s);
@@ -235,6 +239,13 @@ fn automations_button(p: &Pal, open: bool) -> El {
         .help(t!("automations.title"))
         .matched(NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
+}
+
+fn dashboard_button(p: &Pal, open: bool) -> El {
+    nav_button(p, "dashboard", "Dashboard", &crate::agent_dashboard::DASHBOARD_ICON, open)
+        .help("Agent Dashboard")
+        .matched(NAV_DASHBOARD).matched_crop().motion(GLIDE)
+        .on_press(|s: &mut App, tx: &mut Tx| crate::agent_dashboard::toggle(s, tx))
 }
 
 fn home_button(p: &Pal, open: bool) -> El {

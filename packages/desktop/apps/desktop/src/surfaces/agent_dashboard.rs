@@ -109,7 +109,29 @@ impl Feature<App> for AgentDashboardFeature {
 
 /// Opens `/dashboard` from the command palette or shortcut.
 pub fn open(s: &mut App, tx: &mut Tx) {
+    s.close_settings();
+    if let Some(cur) = s.current_tab() {
+        *s.gestures.home_return_tab = Some(cur);
+    }
     opencode_feature_agent_dashboard::open(s, tx);
+}
+
+/// Navigates to `/dashboard` or returns to the prior tab / Home when already open.
+pub fn toggle(s: &mut App, tx: &mut Tx) {
+    s.close_settings();
+    if *s.route == Route::Dashboard {
+        if let Some(uid) = s.gestures.home_return_tab.take()
+            && s.tabs
+                .iter()
+                .any(|tab| tab.uid() == uid && s.tab_visible(tab))
+        {
+            s.select_tab(&uid, tx);
+            return;
+        }
+        s.go_home(tx);
+        return;
+    }
+    open(s, tx);
 }
 
 /// Opens the dashboard once on interactive startup so it is the fork's default UI.

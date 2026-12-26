@@ -78,6 +78,9 @@ pub fn apply_effect(host: &mut dyn AgentDashboardHost, effect: Effect, tx: &mut 
 
 pub fn seed_fixture(state: &mut State, snapshot: Value, focus: Option<(&str, &str, &str)>) {
     state.fixture = true;
+    state.workspace.capabilities = crate::layout::WorkspaceCapabilities::from_snapshot(&snapshot);
+    state.workspace.add_project_open = false;
+    state.workspace.laser_flight = None;
     state.snapshot = Some(snapshot);
     state.load = LoadPhase::Ready;
     state.error = None;

@@ -8,13 +8,13 @@
 //! - `UI11-T3` (`project_log_pane.rs`, `context_pane.rs`): replaces `ProjectLog` and `RunLogContext` cards in `split_tab_body`.
 
 use opencode_ui::palette::Pal;
-use rune::{El, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 use serde_json::Value;
 
 use crate::host::AgentDashboardHost;
-use crate::model::{DetailTarget, flag, task_by_id, text as field};
-use crate::state::{Effect, Event, State, apply_effect, step};
-use crate::ui;
+use crate::model::flag;
+use crate::state::{Effect, Event, apply_effect, step};
+use crate::{laser, stage_bar, toolbar, ui};
 
 /// Default right split-pane width in logical points.
 pub const DEFAULT_SPLIT_WIDTH: f32 = 360.0;
@@ -125,8 +125,11 @@ pub struct WorkspaceState {
     pub split_expanded: bool,
     pub column_width_mode: ColumnWidthMode,
     pub column_widths: [f32; 4],
+    pub drag_col_start: Option<(usize, f32)>,
+    pub add_project_open: bool,
     pub laser_enabled: bool,
     pub laser_speed_ms: u32,
+    pub laser_flight: Option<laser::LaserFlight>,
     pub capabilities: WorkspaceCapabilities,
 }
 
@@ -139,8 +142,11 @@ impl Default for WorkspaceState {
             split_expanded: false,
             column_width_mode: ColumnWidthMode::Fixed,
             column_widths: DEFAULT_COLUMN_WIDTHS,
+            drag_col_start: None,
+            add_project_open: false,
             laser_enabled: true,
             laser_speed_ms: DEFAULT_LASER_SPEED_MS,
+            laser_flight: None,
             capabilities: WorkspaceCapabilities::default(),
         }
     }
@@ -390,17 +396,15 @@ fn split_pane<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, width: Option<f32
         )
         .child(ui::divider(p))
         .child(
-            el().key("dashboard-split-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(
+            opencode_ui::scroller::scroller("dashboard-split-scroll")
+                .always_visible()
+                .build::<H>(
+                    p,
+                    col().w_full().h_full().grow(1.0).min_h(0.0),
                     col()
                         .key("dashboard-split-body")
                         .w_full()
+                        .min_w(0.0)
                         .gap(8.0)
                         .px(10.0)
                         .py(10.0)
@@ -416,53 +420,8 @@ fn split_pane<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, width: Option<f32
     pane
 }
 
-fn stage_summary(state: &State) -> String {
-    if let (Some(snapshot), Some(DetailTarget::Task { project, id })) =
-        (state.snapshot.as_ref(), state.detail.as_ref())
-        && let Some(task) = task_by_id(snapshot, project, id)
-    {
-        let task_state = field(task, "state");
-        let label = if task_state.is_empty() {
-            "DRAFT"
-        } else {
-            task_state
-        };
-        return format!(
-            "{project}/{id} · {label} · DRAFT -> QUEUED -> RUNNING -> REVIEW -> SUBMITTED -> DONE"
-        );
-    }
-    "DRAFT -> QUEUED -> RUNNING -> REVIEW -> SUBMITTED -> DONE".to_owned()
-}
-
-/// Lower stage bar slot directly below the Miller/split row and above `Agent Fleet` (`UI8-T3`).
-fn stage_bar_slot<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, _panel_sz: [f32; 2]) -> El {
-    let summary = stage_summary(s.dashboard());
-    row()
-        .key("dashboard-stage-bar-slot")
-        .w_full()
-        .h(26.0)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .fill(p.bg_deep)
-        .child(
-            text("Stage".to_owned())
-                .font(ui::META)
-                .color(p.faint)
-                .shrink(),
-        )
-        .child(
-            text(summary)
-                .font(ui::META)
-                .color(p.muted)
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate(),
-        )
-}
-
-/// Renders the Shape B workspace row (main area + optional right split pane outside Miller
-/// horizontal scroll) above the lower `dashboard-stage-bar-slot`.
+/// Renders the Shape B workspace: guarded toolbar, Miller/lens main area + optional right split
+/// pane outside Miller horizontal scroll, lower full-width stage bar, and GPU laser overlay.
 pub fn workspace<H: AgentDashboardHost + 'static>(
     s: &H,
     p: &Pal,
@@ -539,7 +498,11 @@ pub fn workspace<H: AgentDashboardHost + 'static>(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        .child(toolbar::bar::<H>(s, p))
+        .child(ui::divider(p))
         .child(main_row)
         .child(ui::divider(p))
-        .child(stage_bar_slot::<H>(s, p, panel_sz))
+        .child(stage_bar::bar::<H>(s, p, panel_sz))
+        .children(toolbar::popover::<H>(s, p))
+        .children(laser::overlay::<H>(s, p))
 }

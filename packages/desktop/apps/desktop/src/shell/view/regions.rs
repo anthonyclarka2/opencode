@@ -122,11 +122,20 @@ pub(super) fn automations_region(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
     rune::region_with("automations-panel", inputs, || crate::automations::view::page(s, p, panel_sz))
 }
 
-/// Top-level `Route::Dashboard` cached region (read-only Agent Dashboard).
+/// Top-level `Route::Dashboard` cached region (Agent Dashboard workspace).
 pub(super) fn dashboard_region(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
     let inputs = (
         shell_region_stamp(p),
         [panel_sz[0].to_bits(), panel_sz[1].to_bits()],
+        [
+            "dashboard-col-0-scroll",
+            "dashboard-col-1-scroll",
+            "dashboard-col-2-scroll",
+            "dashboard-detail-scroll",
+            "dashboard-split-scroll",
+            "dashboard-lens-list",
+        ]
+        .map(|key| session_view::scroller::gutter(key) > 0.0),
     );
     rune::region_with("agent-dashboard", inputs, || crate::agent_dashboard::view::page(s, p, panel_sz))
 }
