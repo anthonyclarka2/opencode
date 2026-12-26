@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run from packages/desktop. Use the exact runtime built by the desktop workspace.
 set -eu
-lab=../../plans/steel
+lab=../../research/steel
 cargo build --locked -q -p opencode-plugin-runtime -p opencode-plugin-spec
 mkdir -p "$lab/target"
 rustc --edition 2024 -L dependency=target/debug/deps \

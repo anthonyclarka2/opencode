@@ -1,5 +1,5 @@
 #!/bin/bash
-# From plans/steel, run each fixed probe in a disposable process.
+# From research/steel, run each fixed probe in a disposable process.
 set -eu
 ulimit -c 0
 export STEEL_HOME="$PWD/target"

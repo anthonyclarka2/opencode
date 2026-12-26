@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run from plans/steel. Use only the checked-in inputs.
+# Run from research/steel. Use only the checked-in inputs.
 set -eu
 export STEEL_HOME="$PWD/target"
 worker="$PWD/target/debug/scheme-research"
