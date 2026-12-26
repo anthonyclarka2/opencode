@@ -184,6 +184,7 @@ pub fn fleet_bar<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     .map(|value| field(value, "revision").to_owned())
                     .unwrap_or_default();
                 controls::pause_auto(s, tx, None, &revision);
+                crate::laser::trigger(s, tx, "dashboard-pause-auto", "dashboard-stage-bar");
             },
         ))
         .child(ui::action_button::<H>(

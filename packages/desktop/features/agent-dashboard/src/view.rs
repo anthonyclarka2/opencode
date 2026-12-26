@@ -247,14 +247,13 @@ fn lens_list<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, lens: Lens, rows: 
             "No rows in this lens for the current snapshot.",
         ))
     } else {
-        el().key("dashboard-lens-list")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(col().w_full().gap(1.0).px(6.0).py(6.0).children(items))
+        opencode_ui::scroller::scroller("dashboard-lens-list")
+            .always_visible()
+            .build::<H>(
+                p,
+                col().w_full().h_full().grow(1.0).min_h(0.0),
+                col().w_full().min_w(0.0).gap(1.0).px(6.0).py(6.0).children(items),
+            )
     };
     col()
         .w_full()

@@ -1117,6 +1117,7 @@ dependencies = [
  "opencode-kit",
  "opencode-ui",
  "rune",
+ "rune-kit-core",
  "serde_json",
 ]
 

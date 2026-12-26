@@ -436,6 +436,12 @@ pub fn confirm_approve<H: AgentDashboardHost + 'static>(host: &mut H, tx: &mut T
     apply_effect(host, effect, tx);
     if host.dashboard_fixture() {
         fixture_approve(host, tx, seq, &target, &digest, &text);
+        crate::laser::trigger(
+            host,
+            tx,
+            "dashboard-confirm-approve",
+            format!("dashboard-task-{}-{}", target.project, target.id),
+        );
         return;
     }
     let request_id = rpc_request_id(host, seq, "approve");

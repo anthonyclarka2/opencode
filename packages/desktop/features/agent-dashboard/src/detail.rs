@@ -67,8 +67,8 @@ fn header<H: AgentDashboardHost + 'static>(
     close_row::<H>(p, title, subtitle, state)
 }
 
-fn body(_p: &Pal, children: Vec<El>) -> El {
-    let mut content = col().w_full().gap(2.0).px(12.0).py(10.0);
+fn body<H: AgentDashboardHost + 'static>(p: &Pal, children: Vec<El>) -> El {
+    let mut content = col().w_full().min_w(0.0).gap(2.0).px(12.0).py(10.0);
     for (index, child) in children.into_iter().enumerate() {
         content = content.child(
             rune::el()
@@ -78,15 +78,9 @@ fn body(_p: &Pal, children: Vec<El>) -> El {
                 .child(child),
         );
     }
-    rune::el()
-        .key("dashboard-detail-scroll")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(content)
+    opencode_ui::scroller::scroller("dashboard-detail-scroll")
+        .always_visible()
+        .build::<H>(p, col().w_full().h_full().grow(1.0).min_h(0.0), content)
 }
 
 pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
@@ -156,7 +150,7 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     },
                 ))
                 .child(ui::divider(p))
-                .child(body(p, fields))
+                .child(body::<H>(p, fields))
         }
         DetailTarget::Task { project, id } => {
             let Some(task) = task_by_id(snapshot, project, id) else {
@@ -258,7 +252,7 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     state_name.to_owned(),
                 ))
                 .child(ui::divider(p))
-                .child(body(p, fields))
+                .child(body::<H>(p, fields))
         }
         DetailTarget::Phase { project, phase } => {
             let Some(value) = phase_by_id(snapshot, project, phase) else {
@@ -312,7 +306,7 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     status.to_owned(),
                 ))
                 .child(ui::divider(p))
-                .child(body(p, fields))
+                .child(body::<H>(p, fields))
         }
         DetailTarget::Planning { project, id } => {
             let Some(packet) = array(snapshot, "planningPackets").iter().find(|packet| {
@@ -369,7 +363,7 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     },
                 ))
                 .child(ui::divider(p))
-                .child(body(p, fields))
+                .child(body::<H>(p, fields))
         }
         DetailTarget::Feature { id } => {
             let Some(feature) = array(snapshot, "features")
@@ -445,7 +439,7 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     status.to_owned(),
                 ))
                 .child(ui::divider(p))
-                .child(body(p, fields))
+                .child(body::<H>(p, fields))
         }
         DetailTarget::DagNode { project, id } => {
             let graphs = dag::graphs(snapshot);
@@ -507,7 +501,7 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     state_label,
                 ))
                 .child(ui::divider(p))
-                .child(body(p, fields))
+                .child(body::<H>(p, fields))
         }
         DetailTarget::Notice { key } => {
             let Some(notice) = array(snapshot, "notices")
@@ -562,7 +556,7 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     },
                 ))
                 .child(ui::divider(p))
-                .child(body(p, fields))
+                .child(body::<H>(p, fields))
         }
         DetailTarget::Run { project, run_id } => {
             let Some(run) = array(snapshot, "runRecords")
@@ -624,7 +618,7 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                     status,
                 ))
                 .child(ui::divider(p))
-                .child(body(p, fields))
+                .child(body::<H>(p, fields))
         }
     }
 }

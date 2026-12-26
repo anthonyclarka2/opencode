@@ -271,7 +271,10 @@ pub(super) fn fixture_requeue(state: &mut State, project: &str, id: &str, revisi
     let allowed = fixture_task(state, project, id)
         .map(|task| {
             model::text(task, "revision") == revision
-                && matches!(model::text(task, "state"), "FAILED" | "BLOCKED" | "REVIEW" | "QUEUED")
+                && matches!(
+                    model::text(task, "state"),
+                    "FAILED" | "BLOCKED" | "REVIEW" | "QUEUED" | "PAUSED" | "SUBMITTED"
+                )
         })
         .unwrap_or(false);
     if !allowed {
@@ -284,6 +287,7 @@ pub(super) fn fixture_requeue(state: &mut State, project: &str, id: &str, revisi
     let next = fixture_digest("requeue-revision", &format!("{project}:{id}:{revision}"));
     if let Some(task) = fixture_task_mut(state, project, id) {
         task.insert("state".into(), json!("QUEUED"));
+        task.insert("queuePaused".into(), json!(false));
         task.insert("revision".into(), json!(next));
         task.remove("approvalDigest");
         task.remove("taskApprovedAt");

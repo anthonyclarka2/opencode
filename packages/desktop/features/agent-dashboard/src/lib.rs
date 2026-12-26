@@ -13,6 +13,7 @@ pub mod detail;
 pub mod editor;
 pub mod fixture;
 pub mod host;
+pub mod laser;
 pub mod layout;
 pub mod lifecycle;
 pub mod miller;
@@ -21,10 +22,19 @@ pub mod notices;
 pub mod r5;
 pub mod remote;
 pub mod selection;
+pub mod stage_bar;
 pub mod state;
 pub mod stream;
+pub mod toolbar;
 pub mod ui;
 pub mod view;
+
+/// 16×16 2×2 grid icon used by the permanent titlebar and sidebar `Dashboard` navigation entry.
+pub static DASHBOARD_ICON: rune::Icon = rune::Icon {
+    name: "dashboard",
+    view: 16.0,
+    body: r#"<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor"/>"#,
+};
 
 // Wave 2/3 parallel module extension seams (keep hub edits isolated to `layout.rs` slots):
 // - Phase 8: `toolbar` (`UI8-T1`), `stage_bar` (`UI8-T3` -> `layout::stage_bar_slot`),
@@ -95,6 +105,7 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
     }
     changed |= r5::poll(host, tx);
     changed |= remote::poll(host, tx);
+    changed |= laser::poll(host, tx);
 
     if host.is_dashboard_route() {
         remote::drive(host, tx);
