@@ -1,11 +1,16 @@
+/// <reference path="./scheme.d.ts" />
+
 export * as VerbosityPlugin from "./verbosity.js"
 
 import { define } from "@opencode/plugin/effect/plugin"
 import type { SessionRequest } from "@opencode/plugin/effect/session"
 import { Effect } from "effect"
+import { Flag } from "../flag.js"
 import { Model } from "../model.js"
 import { Provider } from "../provider.js"
 import type { PluginInternal } from "./internal.js"
+import { sessionDefaults } from "./scheme-host.js"
+import source from "./verbosity.scm" with { type: "text" }
 
 const direct = new Set([
   "@opencode/ai/providers/openai",
@@ -22,6 +27,7 @@ const gateways = new Set([
 export const Plugin = define({
   id: "opencode.prompt.verbosity",
   effect: Effect.fn("VerbosityPlugin")(function* (ctx) {
+    if (yield* Flag.enabled("scheme_verbosity")) return yield* sessionDefaults(ctx, source)
     const models = yield* Model.Service
     const hook = (event: SessionRequest) =>
       Effect.gen(function* () {

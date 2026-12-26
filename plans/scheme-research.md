@@ -4,11 +4,11 @@
 
 ## Decision
 
-**Start with one built-in behavior that can switch languages without changing its consumers.** Compare BiwaScheme on the JavaScript host with Steel through Node-API. Retain the Rust and Wasm experiments for hosts that need them. No runtime has yet demonstrated full parity.
+**Keep Scheme opt-in for verbosity.** Compare BiwaScheme on the JavaScript host with Steel through Node-API. Retain the Rust and Wasm experiments for hosts that need them. No runtime has yet demonstrated full parity.
 
-The strongest result came from the existing verbosity test. A temporary Scheme replacement passed all 28 assertions with the original test and host services. A feature-specific JavaScript adapter still performed model lookup and applied the result. Removing that dependency is the next acceptance criterion.
+The [bundled Scheme policy](../packages/core/src/plugin/verbosity.scm) and TypeScript each passed the same 28 assertions. A reusable adapter now handles model lookup and string defaults. [Section F](#f-incremental-adoption) records the checks and limits.
 
-The new experiments used disposable local probes. This change adds no production binding, package dependency or permanent test. The [existing harness](../research/steel/) covers the earlier desktop and isolation experiments only.
+The earlier runtime comparisons used disposable local probes. The [existing harness](../research/steel/) covers the desktop and isolation experiments only.
 
 ## A. Embedding and runtime selection
 
@@ -98,19 +98,30 @@ Compare empty and collapsed states, remaining count, theme, ASCII fallback, sess
 
 ## F. Incremental adoption
 
-The [verbosity plugin](../packages/core/src/plugin/verbosity.ts#L22) is a useful first feature because it needs a real model service and mutates a shared hook request. Its [existing test](../packages/core/test/plugin/verbosity.test.ts#L114) covers context, compaction, generation and title, provider aliases, excluded models and overrides.
+The [verbosity plugin](../packages/core/src/plugin/verbosity.ts) selects one implementation during setup. It keeps the ID `opencode.prompt.verbosity`, the export and the [single registry entry](../packages/core/src/plugin/internal.ts#L243). TypeScript remains the default even with `OPENCODE_FLAGS=all`. Enable Scheme explicitly with `OPENCODE_FLAGS=scheme_verbosity` or `experimental.scheme_verbosity: true`. Remove the opt-in or set `OPENCODE_FLAGS=-scheme_verbosity` to restore TypeScript at the next setup.
 
-| Bun test configuration                        | Observed result                                     |
-| --------------------------------------------- | --------------------------------------------------- |
-| Unmodified TypeScript implementation          | One pass, 28 assertions.                            |
-| Temporary no-op replacement                   | Failed at the first expected default.               |
-| Temporary BiwaScheme policy with host adapter | One pass, 28 assertions. All four hooks registered. |
+The [Scheme source](../packages/core/src/plugin/verbosity.scm) returns a setup procedure that takes `register` and the provider alias helper. It registers `textVerbosity` for `context`, `compaction`, `generate` and `title`. Scheme normalizes provider IDs, checks model support and returns `"low"` or `#f` to leave the request unchanged.
 
-Run the baseline with `bun test test/plugin/verbosity.test.ts` from `packages/core`. The comparison used a temporary Bun preload to replace only the implementation at load time. No consumer or test changed. The adapter preserved the plugin ID, obtained `Model.Service`, skipped caller overrides, resolved the variant and applied the returned value. Scheme chose the hook names, normalized provider aliases, checked supported model IDs and returned `"low"` or `#f`.
+The [adapter](../packages/core/src/plugin/scheme-host.ts) accepts a hook name, an option key and a Scheme procedure. It validates the registration and uses the scoped `Model.Service`. A caller, model or variant value, including `null`, blocks the default. Otherwise the procedure receives the package and model ID. The adapter accepts only a string or `#f`.
 
-The test [imports the module directly](../packages/core/test/plugin/verbosity.test.ts#L8). Changing only the [internal registration list](../packages/core/src/plugin/internal.ts#L243) could leave the test exercising TypeScript. Keep the exported plugin object stable. Select its implementation at composition time and verify the selected language in each test run. Also test discovery through the real registry and assert one active registration.
+Run each command from `packages/core` in a separate process. The [unchanged test](../packages/core/test/plugin/verbosity.test.ts#L8) imports the plugin directly. The earlier preload experiment failed with a no-op replacement. These runs need no preload.
 
-Replace the preload with a general adapter for scoped model lookup and ordered patches. Move the remaining feature decisions into Scheme. Add cancellation, concurrent location, invalid patch and reload cases. The next test outside the plugin API should replace a Core service behind an existing Effect interface. Require the same service consumers, dependency requirements and typed failures.
+```sh
+OPENCODE_FLAGS=-scheme_verbosity bun test test/plugin/verbosity.test.ts
+OPENCODE_FLAGS=scheme_verbosity bun test test/plugin/verbosity.test.ts
+bun test test/flag.test.ts
+```
+
+Bun 1.5.0 passed one test with 28 assertions per implementation and all 21 flag tests. Repeat both verbosity runs with `--coverage --coverage-reporter=lcov` after `bun test`. Inspect `coverage/lcov.info` after each run.
+
+| Implementation | TypeScript hook calls | Scheme hook registrations | Scheme policy calls |
+| -------------- | --------------------- | ------------------------- | ------------------- |
+| TypeScript     | 28                    | 0                         | 0                   |
+| Scheme         | 0                     | 4                         | 24                  |
+
+The adapter checks overrides before it calls Scheme. Only the Scheme path loads BiwaScheme 0.8.3. The [Node CLI build](../packages/cli/vite.node.config.ts) embeds the source as text. BiwaScheme shares top-level bindings, so this policy keeps definitions inside the setup procedure. Only trusted bundled code may use this adapter. Lexical scope provides no sandbox.
+
+From `packages/cli`, `OPENCODE_FLAGS=scheme_verbosity bun run build:node --bundle-only --skip-install --skip-web-ui` passed the `--version` and `--help` checks. These checks do not exercise a live hook. Registry discovery, installed builds, cancellation, concurrent locations, invalid policy results and reload still need tests.
 
 Promote the feature only after a packaged build passes with the same consumer imports and a reversible selection. Then repeat with a scoped RPC service and the two UI contributions. A future Lua binding can reuse proven contracts without delaying Scheme.
 
