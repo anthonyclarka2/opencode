@@ -36,7 +36,7 @@ pub fn view_for(lens: Lens) -> Option<&'static str> {
         Lens::Completed => Some("completed"),
         Lens::Portfolio => Some("tasks"),
         Lens::Features => Some("features"),
-        Lens::Browse | Lens::Dag | Lens::Plans | Lens::Notices => None,
+        Lens::Browse | Lens::Queue | Lens::Dag | Lens::Plans | Lens::Notices => None,
     }
 }
 

@@ -358,6 +358,8 @@ fn body<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2]) -> 
     }
     if state.lens == Lens::Browse {
         miller::browse::<H>(s, p, panel_sz)
+    } else if state.lens == Lens::Queue {
+        crate::queue_view::render::<H>(s, p, panel_sz)
     } else {
         lens_page::<H>(s, p, panel_sz)
     }
