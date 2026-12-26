@@ -19,6 +19,7 @@ pub mod lifecycle;
 pub mod miller;
 pub mod model;
 pub mod notices;
+pub mod queue_view;
 pub mod r5;
 pub mod remote;
 pub mod selection;

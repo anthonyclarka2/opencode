@@ -5,6 +5,7 @@ use serde_json::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lens {
     Browse,
+    Queue,
     NeedsMe,
     Portfolio,
     Ready,
@@ -19,8 +20,9 @@ pub enum Lens {
 }
 
 impl Lens {
-    pub const ALL: [Lens; 12] = [
+    pub const ALL: [Lens; 13] = [
         Lens::Browse,
+        Lens::Queue,
         Lens::NeedsMe,
         Lens::Portfolio,
         Lens::Ready,
@@ -37,6 +39,7 @@ impl Lens {
     pub fn label(self) -> &'static str {
         match self {
             Lens::Browse => "Browse",
+            Lens::Queue => "Queue",
             Lens::NeedsMe => "Needs me",
             Lens::Portfolio => "Portfolio",
             Lens::Ready => "Ready",
@@ -596,7 +599,7 @@ pub fn notice_rows(snapshot: &Value) -> Vec<LensRow> {
 
 pub fn lens_rows(snapshot: &Value, lens: Lens) -> Vec<LensRow> {
     match lens {
-        Lens::Browse => Vec::new(),
+        Lens::Browse | Lens::Queue => Vec::new(),
         Lens::NeedsMe => {
             let mut rows = Vec::new();
             for phase in phase_rows(snapshot) {

@@ -130,6 +130,7 @@ pub struct WorkspaceState {
     pub laser_enabled: bool,
     pub laser_speed_ms: u32,
     pub laser_flight: Option<laser::LaserFlight>,
+    pub queue_ui: crate::queue_view::QueueUiState,
     pub capabilities: WorkspaceCapabilities,
 }
 
@@ -147,6 +148,7 @@ impl Default for WorkspaceState {
             laser_enabled: true,
             laser_speed_ms: DEFAULT_LASER_SPEED_MS,
             laser_flight: None,
+            queue_ui: crate::queue_view::QueueUiState::default(),
             capabilities: WorkspaceCapabilities::default(),
         }
     }
