@@ -4,9 +4,9 @@
 
 ## Decision
 
-**Keep Scheme opt-in for verbosity.** Compare BiwaScheme on the JavaScript host with Steel through Node-API. Retain the Rust and Wasm experiments for hosts that need them. No runtime has yet demonstrated full parity.
+**Keep Scheme opt-in for verbosity and identity.** Compare BiwaScheme on the JavaScript host with Steel through Node-API. Retain the Rust and Wasm experiments for hosts that need them. No runtime has yet demonstrated full parity.
 
-The [bundled Scheme policy](../packages/core/src/plugin/verbosity.scm) and TypeScript each passed the same 28 assertions. A reusable adapter now handles model lookup and string defaults. [Section F](#f-incremental-adoption) records the checks and limits.
+The [verbosity](../packages/core/src/plugin/verbosity.scm) and [identity](../packages/core/src/plugin/identity.scm) implementations share a host adapter. [Section F](#f-incremental-adoption) records the four combinations and the limits of the Effect bridge.
 
 The earlier runtime comparisons used disposable local probes. The [existing harness](../research/steel/) covers the desktop and isolation experiments only.
 
@@ -104,26 +104,68 @@ The [Scheme source](../packages/core/src/plugin/verbosity.scm) returns a setup p
 
 The [adapter](../packages/core/src/plugin/scheme-host.ts) accepts a hook name, an option key and a Scheme procedure. It validates the registration and uses the scoped `Model.Service`. A caller, model or variant value, including `null`, blocks the default. Otherwise the procedure receives the package and model ID. The adapter accepts only a string or `#f`.
 
-Run each command from `packages/core` in a separate process. The [unchanged test](../packages/core/test/plugin/verbosity.test.ts#L8) imports the plugin directly. The earlier preload experiment failed with a no-op replacement. These runs need no preload.
+The [identity plugin](../packages/core/src/plugin/identity.ts) keeps its ID, registry entry and TypeScript helper. Enable `scheme_identity` in `OPENCODE_FLAGS` or set `experimental.scheme_identity: true`. Without a flag service or explicit opt-in, it uses TypeScript. Scheme selects `context`, `compaction` and `generate` and formats the block. The hook inserts it after the agent prompt.
+
+TypeScript calls `IdentityPlugin.Service.render` with the model reference and a deferred lookup. Scheme calls the supplied function with a continuation and returns an opaque request. The adapter validates the request before it runs [model resolution](../packages/core/src/plugin/optimize.ts#L107) on the caller's fiber. Only success resumes Scheme with the model name. The bridge preserves host errors and reports invalid Scheme replies as `SchemeError`. The hook skips insertion on typed failures.
+
+The [service tests](../packages/core/test/plugin/scheme-services.test.ts) exposed a shared closure. Two overlapping calls produced `b1` instead of `a1` when they reused a procedure across interpreters. Each call now evaluates the source in a fresh interpreter with registration disabled. This isolates lexical variables and adds unmeasured evaluation cost. Interruption during lookup runs the scope finalizer and prevents late output. The bridge supports one string lookup per call. It cannot interrupt synchronous Scheme code.
+
+Run the unchanged [verbosity](../packages/core/test/plugin/verbosity.test.ts) and [identity](../packages/core/test/plugin/identity.test.ts) suites in separate processes per flag combination from `packages/core`.
 
 ```sh
-OPENCODE_FLAGS=-scheme_verbosity bun test test/plugin/verbosity.test.ts
-OPENCODE_FLAGS=scheme_verbosity bun test test/plugin/verbosity.test.ts
-bun test test/flag.test.ts
+coverage=$(mktemp -d)
+for flags in -scheme_verbosity,-scheme_identity scheme_verbosity,scheme_identity -scheme_verbosity,scheme_identity scheme_verbosity,-scheme_identity; do
+  OPENCODE_FLAGS="$flags" bun test test/plugin/identity.test.ts test/plugin/verbosity.test.ts \
+    --coverage --coverage-reporter=lcov --coverage-dir="$coverage/$flags"
+done
+bun test test/flag.test.ts test/rpc-handler-errors.test.ts test/plugin/scheme-services.test.ts --only-failures
 ```
 
-Bun 1.5.0 passed one test with 28 assertions per implementation and all 21 flag tests. Repeat both verbosity runs with `--coverage --coverage-reporter=lcov` after `bun test`. Inspect `coverage/lcov.info` after each run.
+Bun 1.5.0 passed 30 assertions in each combination and 31 additional tests. The suites match `40a4a75a`. LCOV recorded these counts for the two runs with matching flags.
 
-| Implementation | TypeScript hook calls | Scheme hook registrations | Scheme policy calls |
-| -------------- | --------------------- | ------------------------- | ------------------- |
-| TypeScript     | 28                    | 0                         | 0                   |
-| Scheme         | 0                     | 4                         | 24                  |
+| Implementation | TypeScript verbosity calls | Scheme verbosity calls | TypeScript identity calls | Scheme identity calls | Scheme identity registrations |
+| -------------- | -------------------------- | ---------------------- | ------------------------- | --------------------- | ----------------------------- |
+| TypeScript     | 28                         | 0                      | 2                         | 0                     | 0                             |
+| Scheme         | 0                          | 24                     | 0                         | 2                     | 3                             |
 
 The adapter checks overrides before it calls Scheme. Only the Scheme path loads BiwaScheme 0.8.3. The [Node CLI build](../packages/cli/vite.node.config.ts) embeds the source as text. BiwaScheme shares top-level bindings, so this policy keeps definitions inside the setup procedure. Only trusted bundled code may use this adapter. Lexical scope provides no sandbox.
 
-From `packages/cli`, `OPENCODE_FLAGS=scheme_verbosity bun run build:node --bundle-only --skip-install --skip-web-ui` passed the `--version` and `--help` checks. These checks do not exercise a live hook. Registry discovery, installed builds, cancellation, concurrent locations, invalid policy results and reload still need tests.
+### Native CLI smoke test
 
-Promote the feature only after a packaged build passes with the same consumer imports and a reversible selection. Then repeat with a scoped RPC service and the two UI contributions. A future Lua binding can reuse proven contracts without delaying Scheme.
+On macOS arm64, Bun 1.5.0 built the native CLI and ran both standalone sessions. Each process exited with status 0 and printed `scheme-smoke`. Each provider capture contained one identity block and `text.verbosity` set to `low`. Both runs exported ordinary spans. Only the opt-in run exported `Scheme.stringService` and `Scheme.sessionDefaults`.
+
+1. Run `bun install --frozen-lockfile` from the worktree root. For an isolated install, set `HUSKY=0` and `BUN_INSTALL_CACHE_DIR` to a writable temporary directory.
+2. Set `out=$(mktemp -d)`. From `packages/cli`, build the native artifact.
+
+   ```sh
+   env -u BUN_COMPILE_RELEASE bun run build --single --skip-install --skip-web-ui --skip-ripgrep --outdir="$out"
+   ```
+
+3. Bind an HTTP fixture to `127.0.0.1` on a free port. For `POST /v1/responses`, capture the JSON body and return `text/event-stream`. Use the [Responses fixture events](../packages/ai/test/compaction-http.test.ts#L48-L55) with `scheme-smoke` as the text. End the stream with `data: [DONE]` and a blank line. Capture JSON from `POST /v1/traces` and return `{}` for both `/v1/traces` and `/v1/logs`.
+4. For each run, use a fresh project directory. Set `HOME`, `TMPDIR`, `XDG_{CONFIG,DATA,STATE,CACHE}_HOME` and `XDG_RUNTIME_DIR` to fresh directories. Set `OPENCODE_DISABLE_MODELS_FETCH=1`, `OPENCODE_DISABLE_AUTOUPDATE=1` and `OPENCODE_DISABLE_FFF=1`. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the fixture origin. Set `OPENCODE_CONFIG_CONTENT` to this JSON with the fixture port.
+
+   ```json
+   {
+     "providers": {
+       "smoke": {
+         "package": "@opencode/ai/providers/openai/responses",
+         "settings": { "baseURL": "http://127.0.0.1:PORT/v1", "apiKey": "fixture" },
+         "models": { "gpt-5-nano": { "name": "Scheme Fixture", "limit": { "context": 32768, "output": 1024 } } }
+       }
+     }
+   }
+   ```
+
+5. Run the command once with `OPENCODE_FLAGS=scheme_identity,scheme_verbosity` and again with `OPENCODE_FLAGS=-scheme_identity,-scheme_verbosity`.
+
+   ```sh
+   "$out/cli-darwin-arm64/bin/opencode" run --standalone --format json \
+     --title 'Scheme smoke' --model smoke/gpt-5-nano 'Reply with scheme-smoke'
+   ```
+
+6. Check the JSON output for `scheme-smoke` and the exit status for 0. Check for exactly one Responses request per run. Its model must be `gpt-5-nano`, its text verbosity must be `low`, and its prompt must contain one `# Your Model` block with `Scheme Fixture`, `smoke` and `gpt-5-nano`. Check `resourceSpans[].scopeSpans[].spans[].name` in the trace capture for the expected spans.
+
+Repeat the parity check for a scoped RPC service and the two UI contributions. Installation, concurrent packaged locations and reload remain open.
 
 ---
 
