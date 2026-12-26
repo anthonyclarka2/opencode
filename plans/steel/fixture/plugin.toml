@@ -1,0 +1,5 @@
+id = "research"
+name = "Research"
+version = "1.0.0"
+contract = "1.5"
+entry = "init.scm"

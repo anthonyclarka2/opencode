@@ -1,0 +1,5 @@
+;; macOS experiment for fixed fixtures only. This is not a production policy.
+(version 1)
+(allow default)
+(deny process-fork network* file-write*)
+(deny file-read-data (literal (param "OUTSIDE")))
