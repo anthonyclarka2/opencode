@@ -9,6 +9,7 @@
 pub mod actions;
 pub mod agents_pane;
 pub mod config_pane;
+pub mod context_pane;
 pub mod controls;
 pub mod dag;
 pub mod detail;
@@ -21,6 +22,7 @@ pub mod lifecycle;
 pub mod miller;
 pub mod model;
 pub mod notices;
+pub mod project_log_pane;
 pub mod queue_view;
 pub mod r5;
 pub mod remote;

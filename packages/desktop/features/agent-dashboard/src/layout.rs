@@ -132,6 +132,8 @@ pub struct WorkspaceState {
     pub laser_flight: Option<laser::LaserFlight>,
     pub queue_ui: crate::queue_view::QueueUiState,
     pub config_ui: crate::config_pane::ConfigUiState,
+    pub project_log_ui: crate::project_log_pane::ProjectLogUiState,
+    pub context_ui: crate::context_pane::ContextUiState,
     pub capabilities: WorkspaceCapabilities,
 }
 
@@ -151,6 +153,8 @@ impl Default for WorkspaceState {
             laser_flight: None,
             queue_ui: crate::queue_view::QueueUiState::default(),
             config_ui: crate::config_pane::ConfigUiState::default(),
+            project_log_ui: crate::project_log_pane::ProjectLogUiState::default(),
+            context_ui: crate::context_pane::ContextUiState::default(),
             capabilities: WorkspaceCapabilities::default(),
         }
     }
@@ -215,80 +219,10 @@ pub fn set_column_width_mode(
     apply_effect(host, effect, tx);
 }
 
-fn capability_badge(p: &Pal, enabled: bool) -> El {
-    ui::badge(p, if enabled { "live" } else { "pending backend" }, enabled)
-}
-
-fn placeholder_card(
-    p: &Pal,
-    key: &str,
-    title: &str,
-    detail: String,
-    capability_ready: bool,
-    extra: Option<El>,
-) -> El {
-    let mut card = col()
-        .key(key.to_owned())
-        .w_full()
-        .gap(6.0)
-        .px(12.0)
-        .py(10.0)
-        .radius(8.0)
-        .fill(p.layer1)
-        .border(0.5, p.border)
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    text(title.to_owned())
-                        .font(ui::HEADING)
-                        .color(p.text)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .truncate(),
-                )
-                .child(capability_badge(p, capability_ready)),
-        )
-        .child(
-            text(detail)
-                .font(ui::BODY)
-                .color(p.muted)
-                .w_full()
-                .min_w(0.0)
-                .wrap_anywhere(),
-        );
-    if let Some(extra) = extra {
-        card = card.child(extra);
-    }
-    card
-}
-
-/// Placeholder split-pane tab content seam (`UI10-T3` and `UI11-T3` mount here).
 fn split_tab_body<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, tab: SplitPaneTab) -> El {
-    let state = s.dashboard();
-    let ws = &state.workspace;
-    let project = state.project.as_deref().unwrap_or("all projects");
     match tab {
-        SplitPaneTab::ProjectLog => placeholder_card(
-            p,
-            "dashboard-split-card-project-log",
-            "Project Log",
-            format!(
-                "Tier 1 milestone cards for {project} mount here via project_log_pane.rs (chronological and phase-grouped summaries)."
-            ),
-            ws.capabilities.project_log,
-            None,
-        ),
-        SplitPaneTab::RunLogContext => placeholder_card(
-            p,
-            "dashboard-split-card-run-log-context",
-            "Run Log & Context",
-            "Tier 2 redacted live stream and Tier 3 phase-completion shell-bloat reports mount here via context_pane.rs.".to_owned(),
-            ws.capabilities.context_report,
-            None,
-        ),
+        SplitPaneTab::ProjectLog => crate::project_log_pane::render::<H>(s, p),
+        SplitPaneTab::RunLogContext => crate::context_pane::render::<H>(s, p),
         SplitPaneTab::AgentsQuota => crate::agents_pane::render::<H>(s, p),
         SplitPaneTab::Configuration => crate::config_pane::render::<H>(s, p),
     }
