@@ -82,26 +82,6 @@ fn auto_on_for(snapshot: &Value, project: Option<&str>) -> bool {
         .any(|item| item.as_str() == Some(project))
 }
 
-fn fleet_counts(snapshot: &Value) -> (usize, usize, usize, usize) {
-    let mut agy = 0;
-    let mut codex = 0;
-    let mut opencode = 0;
-    let mut qwen = 0;
-    for task in array(snapshot, "tasks")
-        .iter()
-        .filter(|task| field(task, "state") == "RUNNING")
-    {
-        match field(task, "harness") {
-            "agy" => agy += 1,
-            "codex" => codex += 1,
-            "opencode" if field(task, "pool") == "qwen-local" => qwen += 1,
-            "opencode" => opencode += 1,
-            _ => {}
-        }
-    }
-    (agy, codex, opencode, qwen)
-}
-
 /// Persistent Agent Fleet strip above the footer.
 pub fn fleet_bar<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
     let state = s.dashboard();
@@ -116,7 +96,7 @@ pub fn fleet_bar<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
     let revision = snapshot
         .map(|value| field(value, "revision").to_owned())
         .unwrap_or_default();
-    let (agy, codex, opencode, qwen) = snapshot.map(fleet_counts).unwrap_or((0, 0, 0, 0));
+    let fleet_text = crate::agents_pane::fleet_summary(state);
     let runs = snapshot.map(|value| array(value, "runRecords").len()).unwrap_or(0);
     let auto_on = snapshot.is_some_and(|value| auto_on_for(value, project.as_deref()));
     let auto_any = snapshot.is_some_and(|value| !auto_projects(value).is_empty());
@@ -144,14 +124,12 @@ pub fn fleet_bar<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                 .truncate(),
         )
         .child(
-            text(format!(
-                "agy {agy}/2 · codex {codex}/1 · opencode {opencode}/1 · qwen {qwen}/1"
-            ))
-            .font(ui::META)
-            .color(p.muted)
-            .grow(1.0)
-            .min_w(0.0)
-            .truncate(),
+            text(fleet_text)
+                .font(ui::META)
+                .color(p.muted)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
         )
         .child(ui::badge(
             p,
