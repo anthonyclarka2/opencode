@@ -38,7 +38,8 @@ pub fn fixture_snapshot() -> Value {
                 "instruction": "# Alpha completed task\n\nReviewed and merged with **verified evidence**.", "kind": "phase",
                 "parentApproved": true, "parentApprovedStamp": "[2026-12-20 Sun]",
                 "prId": "11", "prState": "merged", "mergeCommit": "abcdef0123456789abcdef0123456789abcdef01",
-                "review": "Approve the release notes and confirm the merged PR."
+                "review": "Approve the release notes and confirm the merged PR.",
+                "queuePaused": false, "taskTags": ["short-task"]
             },
             {
                 "id": "P1-T2", "project": "alpha", "phaseId": "1", "title": "Alpha ready task",
@@ -46,6 +47,7 @@ pub fn fixture_snapshot() -> Value {
                 "instruction": "Describe the ready task and its next action.", "kind": "phase",
                 "tier": "impl", "prefHarness": "auto", "parentApproved": true,
                 "approvalDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "queueRank": 1, "queuePriority": "normal", "queuePaused": false, "taskTags": ["short-task"],
                 "dashboardPreview": {
                     "markdown": "# Ready task\n\n- Branch: `agent/P1-T2`\n- Diff ready for review\n\n```ts\nconst dashboard = await rpc.snapshot({})\n```",
                     "code": "const snapshot = await rpc.snapshot({})\nconsole.log(snapshot.revision, snapshot.tasks.length)",
@@ -55,7 +57,9 @@ pub fn fixture_snapshot() -> Value {
             {
                 "id": "P2-T1", "project": "alpha", "phaseId": "2", "title": "Alpha waiting task",
                 "state": "DRAFT", "revision": "77ea0d2deb879735a128197f33618757c327a3e5883b8696342deec521637905",
-                "instruction": "Draft waiting for approval.", "kind": "phase", "parentApproved": false
+                "instruction": "Draft waiting for approval.", "kind": "phase", "parentApproved": false,
+                "queueRank": 2, "queuePriority": "low", "queuePaused": false,
+                "taskTags": ["low-priority", "low-complexity"]
             },
             {
                 "id": "ISS-1", "project": "contrib", "phaseId": "ONE-OFF", "title": "Contributor submission",
@@ -65,12 +69,14 @@ pub fn fixture_snapshot() -> Value {
                 "parentApproved": true, "verifiedHead": "1111111111111111111111111111111111111111",
                 "verifiedBase": "2222222222222222222222222222222222222222",
                 "verifiedRunId": "run-iss-1", "runId": "run-iss-1", "branch": "agy-ISS-1",
-                "review": "Confirm exact SHA and preview before submission."
+                "review": "Confirm exact SHA and preview before submission.",
+                "queueRank": 1, "queuePriority": "high", "queuePaused": false, "taskTags": ["long-task"]
             },
             {
                 "id": "F1-T1", "project": "features", "phaseId": "1", "title": "Feature coverage task",
                 "state": "DONE", "revision": "55ea0d2deb879735a128197f33618757c327a3e5883b8696342deec521637905",
-                "instruction": "Feature coverage body.", "kind": "phase", "parentApproved": true
+                "instruction": "Feature coverage body.", "kind": "phase", "parentApproved": true,
+                "queuePaused": false, "taskTags": ["low-complexity", "short-task"]
             }
         ],
         "planningPackets": [

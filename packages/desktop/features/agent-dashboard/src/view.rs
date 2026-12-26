@@ -6,6 +6,7 @@ use rune::{El, Tx, col, el, row, text};
 use crate::detail;
 use crate::editor;
 use crate::host::AgentDashboardHost;
+use crate::layout;
 use crate::miller;
 use crate::model::{Lens, LensRow, array};
 use crate::selection;
@@ -66,7 +67,16 @@ fn header<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
             if read_only { "Read only" } else { "Editable" },
             !read_only,
         ))
-        .child(ui::badge(p, mode, false));
+        .child(ui::badge(p, mode, false))
+        .child(ui::button::<H>(
+            p,
+            "dashboard-split-toggle",
+            "Split",
+            state.workspace.split_open,
+            |s, tx| {
+                layout::toggle_split(s, tx);
+            },
+        ));
     if matches!(state.load, LoadPhase::Unavailable | LoadPhase::Failed)
         || (state.error.is_some() && state.load != LoadPhase::Loading)
     {
@@ -356,7 +366,8 @@ fn body<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2]) -> 
 
 fn footer_label(snapshot: Option<&serde_json::Value>) -> &'static str {
     let read_only = snapshot.is_none_or(|value| {
-        crate::model::flag(value, "readOnly") || crate::model::text(value, "writer") != "server-plugin"
+        crate::model::flag(value, "readOnly")
+            || crate::model::text(value, "writer") != "server-plugin"
     });
     if read_only {
         "Read-only workspace · no writes, launches, or forge calls"
@@ -367,6 +378,12 @@ fn footer_label(snapshot: Option<&serde_json::Value>) -> &'static str {
 
 /// Root page view for `Route::Dashboard`.
 pub fn page<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2]) -> El {
+    let body_el = el()
+        .w_full()
+        .h_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(body::<H>(s, p, panel_sz));
     let mut root = col()
         .key("agent-dashboard")
         .role("main")
@@ -381,12 +398,7 @@ pub fn page<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 2])
         .child(header::<H>(s, p))
         .child(lens_strip::<H>(s, p))
         .child(ui::divider(p))
-        .child(
-            el().w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(body::<H>(s, p, panel_sz)),
-        );
+        .child(layout::workspace::<H>(s, p, panel_sz, body_el));
     if let Some(panel) = stream::message_log::<H>(s, p) {
         root = root.child(ui::divider(p)).child(panel);
     }

@@ -131,7 +131,8 @@ impl Server {
         directory: &str,
         query: Value,
     ) -> Result<Value, DashboardCommandError> {
-        self.agent_dashboard_command("preview", directory, query).await
+        self.agent_dashboard_command("preview", directory, query)
+            .await
     }
 
     /// Calls the server-projected `agent-dashboard.list` lens rows endpoint.
@@ -149,6 +150,197 @@ impl Server {
         directory: &str,
         query: Value,
     ) -> Result<Value, DashboardCommandError> {
-        self.agent_dashboard_command("detail", directory, query).await
+        self.agent_dashboard_command("detail", directory, query)
+            .await
+    }
+
+    /// Reorders queued tasks under DAG and revision guards (`agent-dashboard.reorderQueue`).
+    pub async fn agent_dashboard_reorder_queue(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("reorderQueue", directory, command)
+            .await
+    }
+
+    /// Promotes a queued task to the top of its DAG-eligible window (`agent-dashboard.sendToTop`).
+    pub async fn agent_dashboard_send_to_top(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("sendToTop", directory, command)
+            .await
+    }
+
+    /// Marks a DAG-eligible task to launch next when a pool slot frees (`agent-dashboard.runNext`).
+    pub async fn agent_dashboard_run_next(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("runNext", directory, command)
+            .await
+    }
+
+    /// Updates `:TASK_TAGS:` on a task under the Org claim lock (`agent-dashboard.setTaskTags`).
+    pub async fn agent_dashboard_set_task_tags(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("setTaskTags", directory, command)
+            .await
+    }
+
+    /// Checkpoints and pauses an active or queued task (`agent-dashboard.pauseTask`).
+    pub async fn agent_dashboard_pause_task(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("pauseTask", directory, command)
+            .await
+    }
+
+    /// Pauses the dispatch queue so no new tasks start (`agent-dashboard.pauseQueue`).
+    pub async fn agent_dashboard_pause_queue(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("pauseQueue", directory, command)
+            .await
+    }
+
+    /// Resumes the dispatch queue (`agent-dashboard.resumeQueue`).
+    pub async fn agent_dashboard_resume_queue(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("resumeQueue", directory, command)
+            .await
+    }
+
+    /// Reads merged `config.jsonc` and project overrides (`agent-dashboard.getConfig`).
+    pub async fn agent_dashboard_get_config(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("getConfig", directory, command)
+            .await
+    }
+
+    /// Atomically updates `config.jsonc` or project overrides (`agent-dashboard.updateConfig`).
+    pub async fn agent_dashboard_update_config(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("updateConfig", directory, command)
+            .await
+    }
+
+    /// Fetches cached provider quota and headroom telemetry (`agent-dashboard.getQuota`).
+    pub async fn agent_dashboard_get_quota(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("getQuota", directory, command)
+            .await
+    }
+
+    /// Queries Tier 1 Project Log milestone cards (`agent-dashboard.projectLog`).
+    pub async fn agent_dashboard_project_log(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("projectLog", directory, command)
+            .await
+    }
+
+    /// Queries the Tier 3 phase-completion shell-bloat report (`agent-dashboard.phaseContextReport`).
+    pub async fn agent_dashboard_phase_context_report(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("phaseContextReport", directory, command)
+            .await
+    }
+
+    /// Previews or applies a guarded context-bloat remediation (`agent-dashboard.applyContextFix`).
+    pub async fn agent_dashboard_apply_context_fix(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("applyContextFix", directory, command)
+            .await
+    }
+
+    /// Registers an existing repository in `projects.org` (`agent-dashboard.addExistingProject`).
+    pub async fn agent_dashboard_add_existing_project(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("addExistingProject", directory, command)
+            .await
+    }
+
+    /// Appends a guarded phase heading to `dispatch.org` (`agent-dashboard.createPhase`).
+    pub async fn agent_dashboard_create_phase(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("createPhase", directory, command)
+            .await
+    }
+
+    /// Appends a guarded draft task to `dispatch.org` (`agent-dashboard.createTask`).
+    pub async fn agent_dashboard_create_task(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("createTask", directory, command)
+            .await
+    }
+
+    /// Runs the Create Project workflow step (`agent-dashboard.createProject`).
+    pub async fn agent_dashboard_create_project(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("createProject", directory, command)
+            .await
+    }
+
+    /// Generates or validates `plans/FEATURES.md` (`agent-dashboard.draftFeatures`).
+    pub async fn agent_dashboard_draft_features(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("draftFeatures", directory, command)
+            .await
+    }
+
+    /// Drafts a parallel-first roadmap and optional EGM review (`agent-dashboard.draftRoadmap`).
+    pub async fn agent_dashboard_draft_roadmap(
+        &self,
+        directory: &str,
+        command: Value,
+    ) -> Result<Value, DashboardCommandError> {
+        self.agent_dashboard_command("draftRoadmap", directory, command)
+            .await
     }
 }
