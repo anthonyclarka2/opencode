@@ -134,6 +134,7 @@ pub struct WorkspaceState {
     pub config_ui: crate::config_pane::ConfigUiState,
     pub project_log_ui: crate::project_log_pane::ProjectLogUiState,
     pub context_ui: crate::context_pane::ContextUiState,
+    pub workflows_ui: crate::workflows_ui::WorkflowsUiState,
     pub capabilities: WorkspaceCapabilities,
 }
 
@@ -155,6 +156,7 @@ impl Default for WorkspaceState {
             config_ui: crate::config_pane::ConfigUiState::default(),
             project_log_ui: crate::project_log_pane::ProjectLogUiState::default(),
             context_ui: crate::context_pane::ContextUiState::default(),
+            workflows_ui: crate::workflows_ui::WorkflowsUiState::default(),
             capabilities: WorkspaceCapabilities::default(),
         }
     }
@@ -402,5 +404,6 @@ pub fn workspace<H: AgentDashboardHost + 'static>(
         .child(ui::divider(p))
         .child(stage_bar::bar::<H>(s, p, panel_sz))
         .children(toolbar::popover::<H>(s, p))
+        .children(crate::workflows_ui::overlay::<H>(s, p, panel_sz))
         .children(laser::overlay::<H>(s, p))
 }
