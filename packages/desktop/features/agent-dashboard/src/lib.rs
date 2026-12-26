@@ -7,6 +7,8 @@
 #![forbid(unsafe_code)]
 
 pub mod actions;
+pub mod agents_pane;
+pub mod config_pane;
 pub mod controls;
 pub mod dag;
 pub mod detail;

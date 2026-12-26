@@ -131,6 +131,7 @@ pub struct WorkspaceState {
     pub laser_speed_ms: u32,
     pub laser_flight: Option<laser::LaserFlight>,
     pub queue_ui: crate::queue_view::QueueUiState,
+    pub config_ui: crate::config_pane::ConfigUiState,
     pub capabilities: WorkspaceCapabilities,
 }
 
@@ -149,6 +150,7 @@ impl Default for WorkspaceState {
             laser_speed_ms: DEFAULT_LASER_SPEED_MS,
             laser_flight: None,
             queue_ui: crate::queue_view::QueueUiState::default(),
+            config_ui: crate::config_pane::ConfigUiState::default(),
             capabilities: WorkspaceCapabilities::default(),
         }
     }
@@ -287,48 +289,8 @@ fn split_tab_body<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, tab: SplitPan
             ws.capabilities.context_report,
             None,
         ),
-        SplitPaneTab::AgentsQuota => placeholder_card(
-            p,
-            "dashboard-split-card-agents-quota",
-            "Agents & Quota",
-            "Quota-sorted provider headroom bars and active pool slot counts mount here via agents_pane.rs.".to_owned(),
-            ws.capabilities.quota,
-            None,
-        ),
-        SplitPaneTab::Configuration => {
-            let active_mode = ws.column_width_mode;
-            let mode_buttons = ColumnWidthMode::ALL.iter().map(|mode| {
-                let mode = *mode;
-                let key = format!("dashboard-width-mode-{}", mode.label().to_ascii_lowercase());
-                ui::button::<H>(p, key, mode.label(), mode == active_mode, move |s, tx| {
-                    set_column_width_mode(s, mode, tx);
-                })
-            });
-            let controls = col()
-                .w_full()
-                .gap(4.0)
-                .pt(4.0)
-                .child(
-                    text(format!(
-                        "Columns: {} · Laser: {} ({} ms)",
-                        ws.column_width_mode.label(),
-                        if ws.laser_enabled { "on" } else { "off" },
-                        ws.laser_speed_ms,
-                    ))
-                    .font(ui::META)
-                    .color(p.faint)
-                    .truncate(),
-                )
-                .child(row().gap(4.0).children(mode_buttons));
-            placeholder_card(
-                p,
-                "dashboard-split-card-configuration",
-                "Configuration",
-                "Role-slot routing, appearance options, and config.jsonc persistence mount here via config_pane.rs.".to_owned(),
-                ws.capabilities.config,
-                Some(controls),
-            )
-        }
+        SplitPaneTab::AgentsQuota => crate::agents_pane::render::<H>(s, p),
+        SplitPaneTab::Configuration => crate::config_pane::render::<H>(s, p),
     }
 }
 
