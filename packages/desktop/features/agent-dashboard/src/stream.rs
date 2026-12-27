@@ -42,17 +42,16 @@ pub fn poll_due(state: &crate::State) -> bool {
 }
 
 /// Schedule the next poll (fast live refresh, slower idle revision refresh).
-pub fn after_fetch(state: &mut crate::State) {
+/// Returns the wake delay only while a run is active so idle views do not wake.
+pub fn after_fetch(state: &mut crate::State) -> Option<Duration> {
     if state.fixture {
         state.next_refresh = None;
-        return;
+        return None;
     }
-    let delay = if state.snapshot.as_ref().is_some_and(has_live_run) {
-        Duration::from_millis(LIVE_POLL_MS)
-    } else {
-        Duration::from_millis(IDLE_POLL_MS)
-    };
+    let live = state.snapshot.as_ref().is_some_and(has_live_run);
+    let delay = Duration::from_millis(if live { LIVE_POLL_MS } else { IDLE_POLL_MS });
     state.next_refresh = Some(Instant::now() + delay);
+    live.then_some(delay)
 }
 
 fn auto_projects(snapshot: &Value) -> &[Value] {
@@ -200,7 +199,10 @@ fn run_label(run: &Value) -> String {
 }
 
 fn event_lines(run: &Value) -> Vec<String> {
-    let events = array(run, "events");
+    let events: Vec<&Value> = array(run, "events")
+        .iter()
+        .filter(|event| !field(event, "summary").trim().is_empty() || !field(event, "detail").trim().is_empty())
+        .collect();
     let start = events.len().saturating_sub(8);
     events[start..]
         .iter()

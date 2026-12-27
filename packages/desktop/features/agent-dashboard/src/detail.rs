@@ -191,11 +191,29 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
                 ui::field_row(p, "Kind", field(task, "kind")),
                 ui::field_row(p, "Revision", field(task, "revision")),
             ];
-            if let Some(editor_section) = crate::editor::task_editor::<H>(s, p, project, id, task) {
-                fields.push(editor_section);
-            }
-            if let Some(control_section) = crate::controls::task_controls::<H>(s, p, project, id, task) {
-                fields.push(control_section);
+            let editor_section = crate::editor::task_editor::<H>(s, p, project, id, task);
+            let control_section = crate::controls::task_controls::<H>(s, p, project, id, task);
+            let output_section = task_output_section::<H>(p, snapshot, project, id, task);
+            if matches!(state_name, "DRAFT" | "QUEUED") {
+                if let Some(sec) = editor_section {
+                    fields.push(sec);
+                }
+                if let Some(sec) = control_section {
+                    fields.push(sec);
+                }
+                if let Some(sec) = output_section {
+                    fields.push(sec);
+                }
+            } else {
+                if let Some(sec) = control_section {
+                    fields.push(sec);
+                }
+                if let Some(sec) = output_section {
+                    fields.push(sec);
+                }
+                if let Some(sec) = editor_section {
+                    fields.push(sec);
+                }
             }
             for (label, key) in [
                 ("Run", "runId"),
@@ -597,23 +615,10 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
             ];
             fields.push(ui::section_title(p, "Redacted run log"));
             let events = array(run, "events");
-            if events.is_empty() {
+            let log = format_run_events(events, None, None);
+            if log.is_empty() {
                 fields.push(ui::empty_state(p, "No events recorded for this run."));
             } else {
-                let log = events
-                    .iter()
-                    .map(|event| {
-                        let kind = field(event, "kind");
-                        let summary = field(event, "summary");
-                        let detail = field(event, "detail");
-                        if !detail.is_empty() && detail != summary {
-                            format!("[{kind}] {summary}\n  {detail}")
-                        } else {
-                            format!("[{kind}] {summary}")
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
                 fields.push(ui::block(p, "Events (redacted)", &log, true));
             }
             col()
@@ -634,6 +639,151 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
 
 fn protocol_subtitle(_p: &Pal, project: &str, kind: &str) -> String {
     format!("{project} · {kind}")
+}
+
+fn format_run_events(
+    events: &[Value],
+    max_events: Option<usize>,
+    max_detail_chars: Option<usize>,
+) -> String {
+    let filtered: Vec<&Value> = events
+        .iter()
+        .filter(|event| !field(event, "summary").trim().is_empty() || !field(event, "detail").trim().is_empty())
+        .collect();
+    let start = max_events.map_or(0, |limit| filtered.len().saturating_sub(limit));
+    filtered[start..]
+        .iter()
+        .map(|event| {
+            let kind = field(event, "kind");
+            let summary = field(event, "summary");
+            let raw_detail = field(event, "detail");
+            let detail = match max_detail_chars {
+                Some(limit) if raw_detail.chars().count() > limit => {
+                    let mut clipped: String = raw_detail.chars().take(limit).collect();
+                    clipped.push('…');
+                    clipped
+                }
+                _ => raw_detail.to_owned(),
+            };
+            if !detail.is_empty() && detail != summary {
+                format!("[{kind}] {summary}\n  {detail}")
+            } else {
+                format!("[{kind}] {summary}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn task_output_section<H: AgentDashboardHost + 'static>(
+    p: &Pal,
+    snapshot: &Value,
+    project: &str,
+    id: &str,
+    task: &Value,
+) -> Option<El> {
+    let task_state = field(task, "state");
+    let task_run_id = field(task, "runId");
+    let matching: Vec<&Value> = array(snapshot, "runRecords")
+        .iter()
+        .filter(|run| field(run, "project") == project && field(run, "taskId") == id)
+        .collect();
+    let selected_run = if !task_run_id.is_empty() {
+        matching
+            .iter()
+            .copied()
+            .find(|run| field(run, "runId") == task_run_id)
+            .or_else(|| matching.last().copied())
+    } else {
+        matching.last().copied()
+    };
+    let show_empty = matches!(
+        task_state,
+        "RUNNING" | "REVIEW" | "DONE" | "FAILED" | "BLOCKED" | "SUBMITTED"
+    );
+    if selected_run.is_none() && !show_empty {
+        return None;
+    }
+    let mut section = col()
+        .key("dashboard-task-output")
+        .w_full()
+        .min_w(0.0)
+        .gap(4.0)
+        .child(ui::section_title(p, "Agent output"));
+    let last_event = field(task, "lastEvent");
+    if let Some(run) = selected_run {
+        let run_id = field(run, "runId").to_owned();
+        let meta_parts: Vec<&str> = [field(run, "harness"), field(run, "model"), field(run, "status")]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut header_text = meta_parts.join(" · ");
+        if matching.len() > 1 {
+            header_text.push_str(&format!(" ({} runs)", matching.len()));
+        }
+        let target_project = project.to_owned();
+        let target_run_id = run_id.clone();
+        section = section.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(header_text)
+                        .font(ui::META)
+                        .color(p.muted)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                )
+                .child(ui::button::<H>(
+                    p,
+                    "dashboard-open-task-run",
+                    "Open run log",
+                    false,
+                    move |s, tx| {
+                        selection::open_notice_target(
+                            s,
+                            DetailTarget::Run {
+                                project: target_project.clone(),
+                                run_id: target_run_id.clone(),
+                            },
+                            tx,
+                        );
+                    },
+                )),
+        );
+        let events = array(run, "events");
+        let latest_result = events.iter().rev().find(|ev| {
+            field(ev, "kind") == "result"
+                && (!field(ev, "detail").trim().is_empty() || !field(ev, "summary").trim().is_empty())
+        });
+        if let Some(res) = latest_result {
+            let res_text = if !field(res, "detail").trim().is_empty() {
+                field(res, "detail")
+            } else {
+                field(res, "summary")
+            };
+            section = section.child(ui::block(p, "Latest output", res_text, false));
+        }
+        let activity = format_run_events(events, Some(30), Some(500));
+        if !activity.is_empty() {
+            section = section.child(ui::block(p, "Run activity (redacted)", &activity, true));
+        } else if field(run, "status") == "running" || task_state == "RUNNING" {
+            section = section.child(ui::empty_state(p, "Run started. Waiting for agent output…"));
+        } else if !last_event.is_empty() {
+            section = section.child(ui::block(p, "Last event", last_event, true));
+        } else {
+            section = section.child(ui::empty_state(p, "No events recorded for this run."));
+        }
+    } else if !last_event.is_empty() {
+        section = section.child(ui::block(p, "Last event", last_event, true));
+    } else if task_state == "RUNNING" {
+        section = section.child(ui::empty_state(p, "Run in progress. Waiting for run log…"));
+    } else {
+        section = section.child(ui::empty_state(p, "No stored run record for this task."));
+    }
+    Some(section)
 }
 
 fn text_num(value: &Value, key: &str) -> i64 {
