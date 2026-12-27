@@ -256,10 +256,29 @@ fn fixture_result(state: &mut crate::State, kind: R5Kind, input: &Value, seq: u6
             Ok((None, "Task archived".into()))
         }
         R5Kind::ApprovePhase => {
-            let phase = model::text(input, "id");
-            let phase = phase_mut(state, &project, phase).ok_or_else(|| "Phase is missing".to_owned())?;
+            let phase_id = model::text(input, "id").to_owned();
+            let stamp = "[2026-12-27 Sun]";
+            let phase =
+                phase_mut(state, &project, &phase_id).ok_or_else(|| "Phase is missing".to_owned())?;
             phase.insert("phaseStatus".into(), json!("APPROVED"));
             phase.insert("parentApproved".into(), json!(true));
+            phase.insert("approvedStamp".into(), json!(stamp));
+            if let Some(tasks) = state
+                .snapshot
+                .as_mut()
+                .and_then(|snap| snap.get_mut("tasks"))
+                .and_then(Value::as_array_mut)
+            {
+                for task in tasks {
+                    if task.get("project").and_then(Value::as_str) == Some(project.as_str())
+                        && task.get("phaseId").and_then(Value::as_str) == Some(phase_id.as_str())
+                        && let Some(obj) = task.as_object_mut()
+                    {
+                        obj.insert("parentApproved".into(), json!(true));
+                        obj.insert("parentApprovedStamp".into(), json!(stamp));
+                    }
+                }
+            }
             bump_revision(state, "approve-phase", seq);
             Ok((None, "Phase approved".into()))
         }
@@ -378,7 +397,13 @@ fn spawn<H: AgentDashboardHost + 'static>(
                         .get("message")
                         .and_then(Value::as_str)
                         .map(str::to_owned)
-                        .unwrap_or_else(|| format!("{kind:?} completed"));
+                        .unwrap_or_else(|| {
+                            if kind == R5Kind::ApprovePhase {
+                                "Phase approved".to_owned()
+                            } else {
+                                format!("{kind:?} completed")
+                            }
+                        });
                     Ok((Some(output), message))
                 }
             }

@@ -267,20 +267,20 @@ fn select_project(state: &mut State, project: String) -> Effect {
     state.project = Some(project);
     state.phase = None;
     state.task = None;
-    state.detail = None;
     state.column = 1;
     state.browse_column = 1;
     normalize_selection(state);
+    state.detail = state.project.clone().map(|project| DetailTarget::Project { project });
     reveal_current(state)
 }
 
 fn select_phase(state: &mut State, phase: String) -> Effect {
     state.phase = Some(phase);
     state.task = None;
-    state.detail = None;
     state.column = 2;
     state.browse_column = 2;
     normalize_selection(state);
+    state.detail = state.project.clone().zip(state.phase.clone()).map(|(project, phase)| DetailTarget::Phase { project, phase });
     reveal_current(state)
 }
 
@@ -361,8 +361,8 @@ fn move_browse_row(state: &mut State, delta: i32) -> Effect {
                 state.project = Some(name);
                 state.phase = None;
                 state.task = None;
-                state.detail = None;
                 normalize_selection(state);
+                state.detail = state.project.clone().map(|project| DetailTarget::Project { project });
             }
             reveal_current(state)
         }
@@ -384,9 +384,9 @@ fn move_browse_row(state: &mut State, delta: i32) -> Effect {
                 .unwrap_or(0) as i32;
             let next = (current + delta).clamp(0, (phases.len() - 1) as i32) as usize;
             if let Some(phase) = phases.get(next).cloned() {
-                state.phase = Some(phase);
+                state.phase = Some(phase.clone());
                 state.task = None;
-                state.detail = None;
+                state.detail = Some(DetailTarget::Phase { project, phase });
             }
             reveal_current(state)
         }

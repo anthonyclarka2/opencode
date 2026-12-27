@@ -258,11 +258,20 @@ pub fn render<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
             let Some(value) = phase_by_id(snapshot, project, phase) else {
                 return ui::empty_state(p, "Phase is not in the current snapshot");
             };
-            let status = field(value, "phaseStatus");
+            let status = crate::model::phase_display_status(value);
+            let approved_stamp = field(value, "approvedStamp");
+            let approved_label = if !approved_stamp.is_empty() {
+                approved_stamp.to_owned()
+            } else if flag(value, "parentApproved") {
+                "yes".to_owned()
+            } else {
+                "no".to_owned()
+            };
             let mut fields = vec![
                 ui::field_row(p, "Project", project.clone()),
                 ui::field_row(p, "Phase", phase.clone()),
                 ui::field_row(p, "Status", status),
+                ui::field_row(p, "Approved", approved_label),
                 ui::field_row(p, "Review", field(value, "phaseReviewState")),
                 ui::field_row(p, "Run", field(value, "phaseReviewRunId")),
                 ui::field_row(p, "Head", field(value, "phaseReviewHead")),

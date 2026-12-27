@@ -71,7 +71,7 @@ fn collect_cards(state: &State) -> Vec<LogCard> {
                 continue;
             }
             let pid = field(phase, "phaseId");
-            let status = field(phase, "phaseStatus");
+            let status = crate::model::phase_display_status(phase).to_owned();
             let review = field(phase, "phaseReviewState");
             cards.push(LogCard {
                 key: format!("phase-{project}-{pid}"),
@@ -80,7 +80,7 @@ fn collect_cards(state: &State) -> Vec<LogCard> {
                 phase: pid.to_owned(),
                 id: format!("Phase {pid}"),
                 title: field(phase, "title").to_owned(),
-                state: if status.is_empty() { "PENDING" } else { status }.to_owned(),
+                state: status,
                 agent_model: "phase gate".to_owned(),
                 duration: "—".to_owned(),
                 commit_pr: field(phase, "roadmap").to_owned(),
