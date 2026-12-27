@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::host::AgentDashboardHost;
 use crate::model::{self, DetailTarget};
+use crate::r5::{self, R5Kind, R5Phase};
 use crate::state::{Effect, LoadPhase, State};
 use crate::{actions, ui};
 
@@ -537,6 +538,101 @@ fn dirty_elsewhere<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> El {
         )
 }
 
+fn parent_phase_banner<H: AgentDashboardHost + 'static>(
+    s: &H,
+    p: &Pal,
+    task: &Value,
+) -> El {
+    let state = s.dashboard();
+    let project = model::text(task, "project");
+    let phase_id = model::text(task, "phaseId");
+    let snapshot = state.snapshot.as_ref();
+    let managed = snapshot.is_some_and(|snap| {
+        let project_managed = model::project_by_name(snap, project)
+            .is_some_and(|proj| model::flag(proj, "managed"));
+        project_managed
+            || model::array(snap, "phases").iter().any(|ph| {
+                model::text(ph, "project") == project
+                    && (!model::text(ph, "phasePacketId").is_empty()
+                        || !model::text(ph, "phaseDecision").is_empty())
+            })
+    });
+    let phase_rev = snapshot
+        .and_then(|snap| model::phase_by_id(snap, project, phase_id))
+        .map(|ph| model::text(ph, "revision").to_owned());
+    let message = if managed {
+        format!("Parent phase {phase_id} requires reviewed adoption before approving tasks.")
+    } else {
+        format!(
+            "Parent phase {phase_id} is not approved. Approve phase {phase_id} before approving this task."
+        )
+    };
+    let r5_busy = state.r5.phase.busy();
+    let mut buttons = row().gap(6.0);
+    if !managed
+        && let Some(rev) = phase_rev
+    {
+        let (p1, ph1) = (project.to_owned(), phase_id.to_owned());
+        buttons = buttons.child(ui::action_button::<H>(
+            p,
+            "dashboard-approve-parent-phase",
+            format!("Approve phase {phase_id}"),
+            true,
+            !r5_busy,
+            move |s, tx| r5::approve_phase(s, tx, &p1, &ph1, &rev),
+        ));
+    }
+    let ph2 = phase_id.to_owned();
+    buttons = buttons.child(ui::action_button::<H>(
+        p,
+        "dashboard-open-parent-phase",
+        format!("Open phase {phase_id}"),
+        false,
+        true,
+        move |s, tx| crate::selection::click_phase(s, &ph2, tx),
+    ));
+    let mut banner = col()
+        .key("dashboard-parent-phase-banner")
+        .w_full()
+        .min_w(0.0)
+        .gap(4.0)
+        .px(10.0)
+        .py(8.0)
+        .radius(6.0)
+        .fill(p.layer1)
+        .border(0.5, p.warning)
+        .child(
+            text(message)
+                .font(ui::META)
+                .color(p.text)
+                .w_full()
+                .min_w(0.0)
+                .wrap_anywhere(),
+        )
+        .child(buttons);
+    let r5_status = match &state.r5.phase {
+        R5Phase::Working {
+            kind: R5Kind::ApprovePhase,
+            ..
+        } => Some(("Approving phase…".to_owned(), p.muted)),
+        R5Phase::Error { message } => Some((format!("Error: {message}"), p.danger)),
+        _ => None,
+    };
+    if let Some((status_text, status_color)) = r5_status {
+        banner = banner.child(
+            text(status_text)
+                .key("dashboard-parent-phase-status")
+                .role("status")
+                .font(ui::META)
+                .color(status_color)
+                .w_full()
+                .min_w(0.0)
+                .wrap_anywhere(),
+        );
+    }
+    banner
+}
+
 fn editor_controls<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, task: &Value) -> El {
     let state = s.dashboard();
     let busy = state.action.busy();
@@ -544,14 +640,19 @@ fn editor_controls<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, task: &Value
     let clean = !dirty && state.editor_target.is_some();
     let task_state = model::text(task, "state");
     let can_approve_state = matches!(task_state, "DRAFT" | "QUEUED");
+    let parent_approved = model::flag(task, "parentApproved");
     let preview_open = state.approval_preview.is_some();
-    let can_approve = clean && can_approve_state && !busy && !preview_open;
-    col()
+    let can_approve = clean && can_approve_state && parent_approved && !busy && !preview_open;
+    let mut controls = col()
         .key("dashboard-editor-controls")
         .w_full()
         .min_w(0.0)
         .gap(6.0)
-        .pt(6.0)
+        .pt(6.0);
+    if can_approve_state && !parent_approved {
+        controls = controls.child(parent_phase_banner::<H>(s, p, task));
+    }
+    controls
         .child(
             row()
                 .gap(6.0)

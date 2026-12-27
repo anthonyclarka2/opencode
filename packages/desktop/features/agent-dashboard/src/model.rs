@@ -199,9 +199,27 @@ fn project_for_feature(snapshot: &Value, feature: &Value) -> String {
     String::new()
 }
 
+pub fn phase_approved(phase: &Value) -> bool {
+    flag(phase, "parentApproved") || text(phase, "phaseStatus") == "APPROVED"
+}
+
+pub fn phase_display_status(phase: &Value) -> &str {
+    let status = text(phase, "phaseStatus");
+    if (status.is_empty() || status == "PENDING") && flag(phase, "parentApproved") {
+        "APPROVED"
+    } else if status.is_empty() {
+        "PENDING"
+    } else {
+        status
+    }
+}
+
 fn phase_state(phase: &Value) -> String {
     let status = text(phase, "phaseStatus");
     let review = text(phase, "phaseReviewState");
+    if (status.is_empty() || status == "PENDING") && flag(phase, "parentApproved") {
+        return "approved".into();
+    }
     match (status, review) {
         ("APPROVED", _) => "approved".into(),
         ("REVIEW", "ready") => "review-ready".into(),

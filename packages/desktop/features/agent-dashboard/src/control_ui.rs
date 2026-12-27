@@ -664,7 +664,7 @@ pub fn phase_controls<H: AgentDashboardHost + 'static>(
     }
     let busy = s.dashboard().r5.phase.busy();
     let revision = model::text(value, "revision").to_owned();
-    let approved = model::text(value, "phaseStatus") == "APPROVED";
+    let approved = model::phase_approved(value);
     let (p1, ph1, r1) = (project.to_owned(), phase.to_owned(), revision.clone());
     let (p2, ph2, r2) = (project.to_owned(), phase.to_owned(), revision);
     let task_id = next_task_id(s, project, phase);

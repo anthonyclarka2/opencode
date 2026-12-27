@@ -253,7 +253,9 @@ fn phase_column<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, width: f32, act
         .iter()
         .map(|pid| {
             let phase = phase_by_id(snapshot, project, pid);
-            let status = phase.map(|v| field(v, "phaseStatus")).unwrap_or("PENDING");
+            let status = phase
+                .map(crate::model::phase_display_status)
+                .unwrap_or("PENDING");
             let review = phase.map(|v| field(v, "phaseReviewState")).unwrap_or("");
             let meta = if review.is_empty() {
                 status.to_owned()
@@ -418,7 +420,7 @@ fn auto_column_widths(state: &State, avail_w: f32) -> [f32; 4] {
                 .map(|pid| {
                     let status_len = phase_by_id(snapshot, proj, pid)
                         .map(|ph| {
-                            field(ph, "phaseStatus").chars().count()
+                            crate::model::phase_display_status(ph).chars().count()
                                 + field(ph, "phaseReviewState").chars().count()
                                 + 4
                         })

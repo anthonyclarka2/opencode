@@ -385,6 +385,14 @@ pub fn preview<H: AgentDashboardHost + 'static>(host: &mut H, tx: &mut Tx) {
         if !selected_target(state, &target) {
             return;
         }
+        let parent_approved = state
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| crate::model::task_by_id(snapshot, &target.project, &target.id))
+            .is_some_and(|task| crate::model::flag(task, "parentApproved"));
+        if !parent_approved {
+            return;
+        }
         target
     };
     let text = host.dashboard().editor.text.clone();
