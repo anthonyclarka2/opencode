@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Scope } from "effect"
 import { Info, Ref, response } from "@opencode/schema/location"
 import { FSUtil } from "@opencode/util/fs-util"
 import { EnvironmentHost } from "./environment/host.js"
@@ -17,6 +17,32 @@ export interface Interface extends Info {
 export class Service extends Context.Service<Service, Interface>()("@opencode/Location") {}
 
 export const node = LayerNode.unbound(Service, tags.values.location)
+
+export class Retention extends Context.Service<
+  Retention,
+  {
+    readonly retain: Effect.Effect<void, never, Scope.Scope>
+    readonly isRetained: () => boolean
+  }
+>()("@opencode/LocationRetention") {}
+
+export const retentionNode = makeLocationNode({
+  service: Retention,
+  layer: Layer.effect(
+    Retention,
+    Effect.sync(() => {
+      let retained = 0
+      return Retention.of({
+        retain: Effect.acquireRelease(
+          Effect.sync(() => void retained++),
+          () => Effect.sync(() => void retained--),
+        ),
+        isRetained: () => retained > 0,
+      })
+    }),
+  ),
+  deps: [],
+})
 
 const layer = (ref: Ref) =>
   Layer.effect(

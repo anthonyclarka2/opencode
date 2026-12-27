@@ -8,7 +8,19 @@ import { Event } from "@opencode/schema/event"
 import type { Tool } from "@opencode/schema/tool"
 import type { StandardSchemaV1 } from "@standard-schema/spec"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
-import { Context, Deferred, Effect, JsonSchema, Layer, Schema, SchemaRepresentation, Stream } from "effect"
+import {
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  JsonSchema,
+  Layer,
+  Queue,
+  Schema,
+  SchemaRepresentation,
+  Stream,
+} from "effect"
+import type { NonEmptyReadonlyArray } from "effect/Array"
 import { Bus } from "./bus.js"
 import { Location } from "./location.js"
 import { optional, statics } from "./schema.js"
@@ -17,6 +29,7 @@ export interface Interface {
   readonly register: RpcDomain["register"]
   readonly client: <D extends Rpc.Definition>(definition: D) => RpcClient<D, Rpc.SystemError, never, unknown>
   readonly call: (rpcID: string, method: string, input: unknown) => Effect.Effect<unknown, Rpc.Failure>
+  readonly stream: (rpcID: string, method: string, input: unknown) => Stream.Stream<unknown, Rpc.Failure>
   readonly close: Effect.Effect<void>
 }
 
@@ -37,6 +50,7 @@ const layer = Layer.effect(
   Effect.gen(function* () {
     const bus = yield* Bus.Service
     const location = yield* Location.Service
+    const retention = yield* Location.Retention
     const ref = Location.Ref.make({ directory: location.directory, workspaceID: location.workspaceID })
     const closed = yield* Deferred.make<void>()
     const callContext = {
@@ -47,6 +61,7 @@ const layer = Layer.effect(
       Array<{
         readonly definition: Rpc.Definition
         readonly handlers: Readonly<Record<string, Function>>
+        readonly disposed: Deferred.Deferred<void>
       }>
     >()
     const definitions = new WeakMap<
@@ -70,7 +85,7 @@ const layer = Layer.effect(
       definition: D,
       handlers: RpcHandlers<NoInfer<D>>,
     ) {
-      const entry = { definition, handlers }
+      const entry = { definition, handlers, disposed: yield* Deferred.make<void>() }
       const dispose = Effect.sync(() => {
         const remaining = (registrations.get(definition.id) ?? []).filter((candidate) => candidate !== entry)
         if (remaining.length === 0) {
@@ -78,7 +93,7 @@ const layer = Layer.effect(
           return
         }
         registrations.set(definition.id, remaining)
-      })
+      }).pipe(Effect.andThen(Deferred.succeed(entry.disposed, undefined)), Effect.asVoid)
       yield* Effect.acquireRelease(
         Effect.sync(() => registrations.set(definition.id, [...(registrations.get(definition.id) ?? []), entry])),
         () => dispose,
@@ -105,18 +120,21 @@ const layer = Layer.effect(
       }
     })
 
-    const call = Effect.fn("Rpc.call")(function* (rpcID: string, name: string, input: unknown) {
-      if (yield* Deferred.isDone(closed))
-        return yield* Effect.fail(failure("rpc.unavailable", `RPC is unavailable: ${rpcID}`))
+    const resolve = Effect.fnUntraced(function* (rpcID: string, name: string, stream: boolean) {
+      if (yield* Deferred.isDone(closed)) return yield* Effect.fail(unavailable(rpcID))
       const entry = registrations.get(rpcID)?.at(-1)
-      if (!entry) return yield* Effect.fail(failure("rpc.unavailable", `RPC is unavailable: ${rpcID}`))
+      if (!entry) return yield* Effect.fail(unavailable(rpcID))
       if (!Object.hasOwn(entry.definition.methods, name) || !Object.hasOwn(entry.handlers, name))
         return yield* Effect.fail(failure("rpc.method_not_found", `Unknown RPC method: ${rpcID}.${name}`))
       const method = entry.definition.methods[name]
-      const handler = entry.handlers[name]
-      const parsed = yield* parse(method.input, input).pipe(
-        Effect.mapError((error) => failure("rpc.invalid_input", errorMessage(error, "Invalid RPC input"))),
-      )
+      if ((method.stream === true) !== stream)
+        return yield* Effect.fail(failure("rpc.method_not_found", `Unknown RPC method: ${rpcID}.${name}`))
+      return { method, handler: entry.handlers[name], disposed: entry.disposed }
+    })
+
+    const call = Effect.fn("Rpc.call")(function* (rpcID: string, name: string, input: unknown) {
+      const { method, handler } = yield* resolve(rpcID, name, false)
+      const parsed = yield* parseInput(method, input)
       const result = yield* Effect.suspend(() => {
         // The heterogeneous registry erases handlers after their selected schema validates input.
         const execution: Effect.Effect<unknown, unknown> = handler(parsed, callContext)
@@ -124,33 +142,81 @@ const layer = Layer.effect(
       }).pipe(
         Effect.catch((error) => encodeError(method, error)),
         // Normalize handler bugs here so direct callers can recover just like HTTP callers.
-        Effect.catchDefect((defect) =>
-          Effect.logError("rpc handler failed", { rpc: rpcID, method: name, defect }).pipe(
-            Effect.andThen(Effect.fail(failure("rpc.internal", "RPC call failed"))),
-          ),
-        ),
+        Effect.catchDefect((defect) => handlerFailed(rpcID, name, defect)),
         // A long-lived RPC must release its location when the routing cache invalidates it.
-        Effect.raceFirst(
-          Deferred.await(closed).pipe(
-            Effect.andThen(Effect.fail(failure("rpc.unavailable", `RPC is unavailable: ${rpcID}`))),
-          ),
-        ),
+        Effect.raceFirst(Deferred.await(closed).pipe(Effect.andThen(Effect.fail(unavailable(rpcID))))),
       )
-      return yield* encode(method.output, result).pipe(
-        Effect.mapError((error) => failure("rpc.invalid_output", errorMessage(error, "Invalid RPC output"))),
-      )
+      return yield* encodeOutput(method, result)
     })
+
+    const stream = (rpcID: string, name: string, input: unknown) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const { method, handler, disposed } = yield* resolve(rpcID, name, true)
+          const terminated = Effect.raceFirst(Deferred.await(closed), Deferred.await(disposed)).pipe(
+            Effect.andThen(Effect.fail(unavailable(rpcID))),
+          )
+          const source = Stream.fromEffect(parseInput(method, input)).pipe(
+            Stream.flatMap((parsed) => {
+              const execution: Stream.Stream<unknown, unknown> = handler(parsed, callContext)
+              return execution.pipe(
+                Stream.catch((error) => Stream.fromEffect(encodeError(method, error))),
+                Stream.mapEffect((value) => encodeOutput(method, value)),
+              )
+            }),
+            Stream.catchDefect((defect) => Stream.fromEffect(handlerFailed(rpcID, name, defect))),
+          )
+          const requests = yield* Queue.unbounded<Deferred.Deferred<NonEmptyReadonlyArray<unknown>>>()
+          // The producer owns the lease and source scope. It waits for demand between pulls
+          // so shutdown can interrupt it and release resources even while the consumer is paused.
+          const producer = yield* Effect.gen(function* () {
+            yield* retention.retain
+            const pull = yield* Stream.toPull(source)
+            return yield* Effect.forever(
+              Effect.gen(function* () {
+                const reply = yield* Queue.take(requests)
+                const chunk = yield* pull
+                yield* Deferred.succeed(reply, chunk)
+              }),
+            )
+          }).pipe(Effect.scoped, Effect.raceFirst(terminated), Effect.forkScoped({ startImmediately: true }))
+          const checkOpen = Effect.suspend(() =>
+            Deferred.isDoneUnsafe(closed) || Deferred.isDoneUnsafe(disposed)
+              ? Fiber.await(producer).pipe(Effect.andThen(Effect.fail(unavailable(rpcID))))
+              : Effect.void,
+          )
+          const next = Effect.gen(function* () {
+            yield* checkOpen
+            const reply = yield* Deferred.make<NonEmptyReadonlyArray<unknown>>()
+            yield* Queue.offer(requests, reply)
+            const result = yield* Effect.exit(Effect.raceFirst(Fiber.join(producer), Deferred.await(reply)))
+            yield* checkOpen
+            return yield* result
+          })
+          return Stream.fromPull(Effect.succeed(next))
+        }),
+      )
 
     const client = <D extends Rpc.Definition>(definition: D): RpcClient<D, Rpc.SystemError, never, unknown> => {
       const events = eventsFor(definition)
       const methods = Object.fromEntries(
         Object.entries(definition.methods).map(([name, method]) => [
           name,
-          (input: unknown) =>
-            call(definition.id, name, input).pipe(
-              Effect.catch((error) => decodeError(method, error)),
-              Effect.flatMap((value) => read(method.output, value).pipe(Effect.catch((cause) => Effect.die(cause)))),
-            ),
+          method.stream
+            ? (input: unknown) =>
+                stream(definition.id, name, input).pipe(
+                  Stream.catch((error) => Stream.fromEffect(decodeError(method, error))),
+                  Stream.mapEffect((value) =>
+                    read(method.output, value).pipe(Effect.catch((cause) => Effect.die(cause))),
+                  ),
+                )
+            : (input: unknown) =>
+                call(definition.id, name, input).pipe(
+                  Effect.catch((error) => decodeError(method, error)),
+                  Effect.flatMap((value) =>
+                    read(method.output, value).pipe(Effect.catch((cause) => Effect.die(cause))),
+                  ),
+                ),
         ]),
       )
       // SAFETY: Every runtime key comes from this definition, and each method delegates through its corresponding schema.
@@ -170,11 +236,21 @@ const layer = Layer.effect(
       } as RpcClient<D, Rpc.SystemError, never, unknown>
     }
 
-    return Service.of({ register, call, client, close: Deferred.succeed(closed, undefined).pipe(Effect.asVoid) })
+    return Service.of({
+      register,
+      call,
+      stream,
+      client,
+      close: Deferred.succeed(closed, undefined).pipe(Effect.asVoid),
+    })
   }),
 )
 
-export const node = makeLocationNode({ service: Service, layer, deps: [Bus.node, Location.node] })
+export const node = makeLocationNode({
+  service: Service,
+  layer,
+  deps: [Bus.node, Location.node, Location.retentionNode],
+})
 
 const fields = {
   id: Event.ID,
@@ -226,6 +302,28 @@ function parse(schema: Tool.ValueSchema, value: unknown): Effect.Effect<unknown,
 
 function encode(schema: Tool.ValueSchema, value: unknown): Effect.Effect<unknown, unknown> {
   return Schema.isSchema(schema) ? Schema.encodeUnknownEffect(schema)(value) : parse(schema, value)
+}
+
+function parseInput(method: Rpc.Method, value: unknown) {
+  return parse(method.input, value).pipe(
+    Effect.mapError((error) => failure("rpc.invalid_input", errorMessage(error, "Invalid RPC input"))),
+  )
+}
+
+function encodeOutput(method: Rpc.Method, value: unknown) {
+  return encode(method.output, value).pipe(
+    Effect.mapError((error) => failure("rpc.invalid_output", errorMessage(error, "Invalid RPC output"))),
+  )
+}
+
+function unavailable(rpcID: string) {
+  return failure("rpc.unavailable", `RPC is unavailable: ${rpcID}`)
+}
+
+function handlerFailed(rpcID: string, name: string, defect: unknown) {
+  return Effect.logError("rpc handler failed", { rpc: rpcID, method: name, defect }).pipe(
+    Effect.andThen(Effect.fail(failure("rpc.internal", "RPC call failed"))),
+  )
 }
 
 function encodeError(method: Rpc.Method, error: unknown): Effect.Effect<never, Rpc.Failure> {

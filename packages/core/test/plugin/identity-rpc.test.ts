@@ -16,7 +16,7 @@ import { Document, Info } from "@opencode/schema/config"
 import { ConfigExperimental } from "@opencode/schema/config/experimental"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Schema, Stream } from "effect"
 import { tempGlobalLayer } from "../fixture/global"
 import { offlineModels } from "../fixture/models"
 import { tmpdirScoped } from "../fixture/tmpdir"
@@ -67,7 +67,7 @@ const boot = Effect.fnUntraced(function* (
   }
 })
 
-const pendingLookup = Effect.fnUntraced(function* () {
+const pendingLookup = Effect.fnUntraced(function* (blocked = model.id) {
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   const state = { finalized: 0, completed: 0 }
@@ -77,12 +77,14 @@ const pendingLookup = Effect.fnUntraced(function* () {
         const models = Context.get(context, Model.Service)
         return Layer.succeed(Model.Service, {
           ...models,
-          get: (providerID, modelID) =>
-            Deferred.succeed(started, undefined).pipe(
+          get: (providerID, modelID) => {
+            if (modelID !== blocked) return models.get(providerID, modelID)
+            return Deferred.succeed(started, undefined).pipe(
               Effect.andThen(Deferred.await(release)),
               Effect.andThen(models.get(providerID, modelID)),
               Effect.ensuring(Effect.sync(() => void state.finalized++)),
-            ),
+            )
+          },
         })
       }),
     ),
@@ -90,16 +92,133 @@ const pendingLookup = Effect.fnUntraced(function* () {
   return { started, release, state, replace }
 })
 
+const Paused = Rpc.define({
+  id: "paused",
+  methods: { read: { input: Schema.Undefined, output: Schema.String, stream: true } },
+  events: {},
+})
+
+for (const reason of ["disposal", "invalidate"] as const) {
+  it.live(`releases a paused RPC stream on ${reason} before the next pull`, () =>
+    Effect.gen(function* () {
+      const { rpc, lifecycle, invalidate } = yield* boot(new ConfigExperimental.Info({}))
+      const state = { finalized: 0, second: 0 }
+      const entry = yield* rpc.register(Paused, {
+        read: () =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() => Effect.sync(() => void state.finalized++))
+              return Stream.concat(
+                Stream.succeed("first"),
+                Stream.fromEffect(
+                  Effect.sync(() => {
+                    state.second++
+                    return "second"
+                  }),
+                ),
+              )
+            }),
+          ),
+      })
+      const iterator = Stream.toAsyncIterable(rpc.client(Paused).read())[Symbol.asyncIterator]()
+      yield* Effect.addFinalizer(() => Effect.promise(async () => void (await iterator.return?.())))
+      expect(yield* Effect.promise(() => iterator.next())).toEqual({ done: false, value: "first" })
+      expect(lifecycle.isRetained()).toBe(true)
+      expect(state).toEqual({ finalized: 0, second: 0 })
+      yield* reason === "disposal" ? entry.dispose : invalidate
+      yield* Effect.sync(() => !lifecycle.isRetained() && state.finalized === 1).pipe(
+        Effect.repeat({ schedule: Schedule.spaced("10 millis"), while: (released) => !released }),
+        Effect.timeout("1 second"),
+      )
+      expect(state).toEqual({ finalized: 1, second: 0 })
+      const result = yield* Effect.promise(() =>
+        iterator.next().then(Exit.succeed, (error: unknown) => Exit.fail(error)),
+      )
+      expect(Exit.isFailure(result) && Cause.squash(result.cause)).toMatchObject({ type: "rpc.unavailable" })
+      expect(state).toEqual({ finalized: 1, second: 0 })
+    }),
+  )
+}
+
 it.live("leaves the identity RPC unavailable when only the Scheme renderer is enabled", () =>
   Effect.gen(function* () {
     const { client } = yield* boot(new ConfigExperimental.Info({ scheme_identity: true }))
     expect(yield* Effect.flip(client.render(model))).toMatchObject({ type: "rpc.unavailable" })
+    expect(yield* client.renderMany([model]).pipe(Stream.runCollect, Effect.flip)).toMatchObject({
+      type: "rpc.unavailable",
+    })
   }),
 )
 
 for (const scheme of [false, true]) {
   const language = scheme ? "Scheme" : "TypeScript"
   const flags = new ConfigExperimental.Info({ scheme_identity: scheme, scheme_identity_rpc: true })
+
+  it.live(`streams the first ${language} identity before a blocked lookup and reports its declared failure`, () =>
+    Effect.gen(function* () {
+      const missing = { ...model, id: Model.ID.make("missing") }
+      const lookup = yield* pendingLookup(missing.id)
+      const { client } = yield* boot(flags, [lookup.replace])
+      const produced = yield* Deferred.make<typeof rendered>()
+      const consumer = yield* client.renderMany([model, missing]).pipe(
+        Stream.tap((item) => Deferred.succeed(produced, item)),
+        Stream.runDrain,
+        Effect.flip,
+        Effect.forkChild,
+      )
+      yield* Deferred.await(lookup.started)
+      expect(yield* Deferred.isDone(produced)).toBe(true)
+      expect(yield* Deferred.await(produced)).toEqual(rendered)
+      yield* Deferred.succeed(lookup.release, undefined)
+      expect(yield* Fiber.join(consumer)).toEqual({
+        type: "model_not_found",
+        message: "Model not found",
+        data: missing,
+      })
+      expect(lookup.state.finalized).toBe(1)
+    }),
+  )
+
+  it.live(`pulls ${language} identities on demand and releases the Location after early return`, () =>
+    Effect.gen(function* () {
+      const missing = { ...model, id: Model.ID.make("missing") }
+      const lookup = yield* pendingLookup(missing.id)
+      const { client, lifecycle } = yield* boot(flags, [lookup.replace])
+      const iterator = Stream.toAsyncIterable(client.renderMany([model, missing]))[Symbol.asyncIterator]()
+      yield* Effect.addFinalizer(() => Effect.promise(async () => void (await iterator.return?.())))
+      expect(yield* Effect.promise(() => iterator.next())).toEqual({ done: false, value: rendered })
+      expect(lifecycle.isRetained()).toBe(true)
+      expect(yield* Deferred.isDone(lookup.started)).toBe(false)
+      yield* Effect.promise(async () => void (await iterator.return?.()))
+      expect(lifecycle.isRetained()).toBe(false)
+      expect(lookup.state.finalized).toBe(0)
+    }),
+  )
+
+  for (const reason of ["return", "disposal", "invalidate"] as const) {
+    it.live(`releases a pending ${language} stream on ${reason}`, () =>
+      Effect.gen(function* () {
+        const lookup = yield* pendingLookup()
+        const { client, lifecycle, plugins, invalidate } = yield* boot(flags, [lookup.replace])
+        const iterator = Stream.toAsyncIterable(client.renderMany([model]))[Symbol.asyncIterator]()
+        yield* Effect.addFinalizer(() => Effect.promise(async () => void (await iterator.return?.())))
+        const result = iterator.next().then(Exit.succeed, (error: unknown) => Exit.fail(error))
+        yield* Deferred.await(lookup.started)
+        expect(lifecycle.isRetained()).toBe(true)
+        if (reason === "return") yield* Effect.promise(async () => void (await iterator.return?.()))
+        if (reason === "disposal") yield* plugins.close(Exit.void)
+        if (reason === "invalidate") yield* invalidate
+        const exit = yield* Effect.promise(() => result)
+        if (reason === "return") {
+          expect(exit).toEqual(Exit.succeed({ done: true, value: undefined }))
+        } else {
+          expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ type: "rpc.unavailable" })
+        }
+        expect(lifecycle.isRetained()).toBe(false)
+        expect(lookup.state).toEqual({ finalized: 1, completed: 0 })
+      }),
+    )
+  }
 
   it.live(`decodes ${language} identity output and declared errors and rejects malformed input`, () =>
     Effect.gen(function* () {
@@ -113,6 +232,21 @@ for (const scheme of [false, true]) {
       })
       expect(yield* Effect.flip(rpc.call(IdentityPlugin.RenderRpc.id, "render", { ...model, id: 42 }))).toMatchObject({
         type: "rpc.invalid_input",
+      })
+      expect(yield* client.renderMany([model, model]).pipe(Stream.runCollect)).toEqual([rendered, rendered])
+      expect(yield* client.renderMany([]).pipe(Stream.runCollect)).toEqual([])
+      expect(
+        yield* rpc
+          .stream(IdentityPlugin.RenderRpc.id, "renderMany", [model, { ...model, id: 42 }])
+          .pipe(Stream.runCollect, Effect.flip),
+      ).toMatchObject({ type: "rpc.invalid_input" })
+      expect(yield* Effect.flip(rpc.call(IdentityPlugin.RenderRpc.id, "renderMany", [model]))).toMatchObject({
+        type: "rpc.method_not_found",
+      })
+      expect(
+        yield* rpc.stream(IdentityPlugin.RenderRpc.id, "render", model).pipe(Stream.runCollect, Effect.flip),
+      ).toMatchObject({
+        type: "rpc.method_not_found",
       })
     }),
   )

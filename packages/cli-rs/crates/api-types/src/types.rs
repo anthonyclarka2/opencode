@@ -8664,6 +8664,84 @@ pub struct RpcOutput {
 /// Output of `Client::rpc_call`.
 pub type RpcCallOutput = RpcOutput;
 
+/// Input of `Client::experimental_rpc_stream`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalRpcStreamInput {
+    pub rpc_id: String,
+    pub method: String,
+    pub location: Option<LocationQueryInput>,
+    pub input: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RpcStreamFrameItem {
+    pub r#type: tag::Item,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RpcStreamFrameErrorError {
+    pub r#type: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RpcStreamFrameError {
+    pub r#type: tag::Error,
+    pub error: RpcStreamFrameErrorError,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RpcStreamFrameEnd {
+    pub r#type: tag::End,
+}
+
+/// `Rpc.StreamFrame`, tagged by `type`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RpcStreamFrame {
+    Item(RpcStreamFrameItem),
+    Error(RpcStreamFrameError),
+    End(RpcStreamFrameEnd),
+    /// A member this client does not know, kept as it arrived.
+    Unknown(serde_json::Value),
+}
+
+impl<'de> Deserialize<'de> for RpcStreamFrame {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::de::union(deserializer, Self::from_raw)
+    }
+}
+
+impl RpcStreamFrame {
+    pub fn from_raw(raw: &crate::de::Raw) -> Result<Self, serde_json::Error> {
+        match raw.field("type").as_str() {
+            Some("item") => raw.variant().map(Self::Item),
+            Some("error") => raw.variant().map(Self::Error),
+            Some("end") => raw.variant().map(Self::End),
+            _ => raw.unknown().map(Self::Unknown),
+        }
+    }
+}
+
+impl RpcStreamFrame {
+    /// The `type` tag, also of an unknown member.
+    pub fn tag(&self) -> &str {
+        match self {
+            Self::Item(value) => value.r#type.as_str(),
+            Self::Error(value) => value.r#type.as_str(),
+            Self::End(value) => value.r#type.as_str(),
+            Self::Unknown(value) => value.get("type").and_then(serde_json::Value::as_str).unwrap_or_default(),
+        }
+    }
+}
+
+/// Output of `Client::experimental_rpc_stream`.
+pub type ExperimentalRpcStreamOutput = RpcStreamFrame;
+
 /// Input of `Client::event_subscribe`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct EventSubscribeInput {
@@ -14866,6 +14944,12 @@ pub struct ConfigEntryDocumentInfoExperimental {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub all_flags: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme_verbosity: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme_identity: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme_identity_rpc: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todo: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_blob: Option<bool>,
@@ -15884,7 +15968,7 @@ pub mod tag {
         ConfigUpdated = "config.updated", Connected = "connected", Credential = "credential",
         CredentialSwitched = "credential.switched", CredentialUpdated = "credential.updated", Cron = "cron",
         Delta = "delta", Detail = "detail", Directory = "directory", Disabled = "disabled", Document = "document",
-        Env = "env", Error = "error", Event = "event", Every = "every",
+        End = "end", Env = "env", Error = "error", Event = "event", Every = "every",
         ExperimentalJobUpdated = "experimental.job.updated", ExperimentalMcpEvent = "experimental.mcp.event",
         ExperimentalPushUpdated = "experimental.push.updated", ExperimentalSpaceDeleted = "experimental.space.deleted",
         ExperimentalSpaceResync = "experimental.space.resync", ExperimentalSpaceUpdated = "experimental.space.updated",
@@ -15893,18 +15977,18 @@ pub mod tag {
         FormReplied = "form.replied", Git = "git", Idle = "idle", Image = "image", Incompatible = "incompatible",
         Inline = "inline", InstallationUpdateAvailable = "installation.update-available",
         InstallationUpdated = "installation.updated", Integer = "integer", IntegrationUpdated = "integration.updated",
-        Iroh = "iroh", Json = "json", Key = "key", Local = "local", LocationShutdown = "location.shutdown",
-        LocationSwitched = "location-switched", LogSynced = "log.synced", McpResourcesChanged = "mcp.resources.changed",
-        McpStatusChanged = "mcp.status.changed", ModelSwitched = "model-switched", ModelUpdated = "model.updated",
-        ModelsDevRefreshed = "models-dev.refreshed", Move = "move", Multiselect = "multiselect", Native = "native",
-        NeedsAuth = "needs_auth", None = "none", Number = "number", Oauth = "oauth", Offline = "offline", Oidc = "oidc",
-        Online = "online", Package = "package", Pending = "pending", PermissionAsked = "permission.asked",
-        PermissionReplied = "permission.replied", PersistentPtyAdded = "persistent-pty.added",
-        PersistentPtyRemoved = "persistent-pty.removed", PersistentPtyUpdated = "persistent-pty.updated",
-        PluginUpdated = "plugin.updated", Predicate = "predicate", ProjectUpdated = "project.updated",
-        Prompt = "prompt", ProtocolError = "protocol-error", ProtocolMismatch = "protocol-mismatch",
-        ProviderUpdated = "provider.updated", PtyCreated = "pty.created", PtyDeleted = "pty.deleted",
-        PtyExited = "pty.exited", PtyUpdated = "pty.updated", Reasoning = "reasoning",
+        Iroh = "iroh", Item = "item", Json = "json", Key = "key", Local = "local",
+        LocationShutdown = "location.shutdown", LocationSwitched = "location-switched", LogSynced = "log.synced",
+        McpResourcesChanged = "mcp.resources.changed", McpStatusChanged = "mcp.status.changed",
+        ModelSwitched = "model-switched", ModelUpdated = "model.updated", ModelsDevRefreshed = "models-dev.refreshed",
+        Move = "move", Multiselect = "multiselect", Native = "native", NeedsAuth = "needs_auth", None = "none",
+        Number = "number", Oauth = "oauth", Offline = "offline", Oidc = "oidc", Online = "online", Package = "package",
+        Pending = "pending", PermissionAsked = "permission.asked", PermissionReplied = "permission.replied",
+        PersistentPtyAdded = "persistent-pty.added", PersistentPtyRemoved = "persistent-pty.removed",
+        PersistentPtyUpdated = "persistent-pty.updated", PluginUpdated = "plugin.updated", Predicate = "predicate",
+        ProjectUpdated = "project.updated", Prompt = "prompt", ProtocolError = "protocol-error",
+        ProtocolMismatch = "protocol-mismatch", ProviderUpdated = "provider.updated", PtyCreated = "pty.created",
+        PtyDeleted = "pty.deleted", PtyExited = "pty.exited", PtyUpdated = "pty.updated", Reasoning = "reasoning",
         ReferenceUpdated = "reference.updated", Remote = "remote", Retry = "retry", Running = "running",
         Score = "score", Sdk = "sdk", ServerConnected = "server.connected",
         SessionAgentSelected = "session.agent.selected", SessionArchived = "session.archived",

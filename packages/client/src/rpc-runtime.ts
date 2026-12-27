@@ -14,6 +14,10 @@ export function read(schema: Rpc.Method["output"], value: unknown) {
 
 export function readError(method: Rpc.Method, error: unknown): Effect.Effect<never, unknown> {
   if (!(error instanceof RpcError) && !(error instanceof RpcInternalError)) return Effect.fail(error)
+  return readFailure(method, error)
+}
+
+export function readFailure(method: Rpc.Method, error: Rpc.Failure): Effect.Effect<never, unknown> {
   if (!method.errors || !Object.hasOwn(method.errors, error.type)) {
     return Effect.fail(
       error.data === undefined
@@ -33,10 +37,7 @@ export function readError(method: Rpc.Method, error: unknown): Effect.Effect<nev
   )
 }
 
-export const event = Effect.fnUntraced(function* <
-  D extends Rpc.Definition,
-  Name extends keyof D["events"] & string,
->(
+export const event = Effect.fnUntraced(function* <D extends Rpc.Definition, Name extends keyof D["events"] & string>(
   definition: D,
   name: Name,
   schema: Rpc.EventDefinition,

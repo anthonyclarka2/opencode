@@ -385,6 +385,11 @@ export type CommandInfo = { name: string; description?: string }
 
 export type RpcOutput = { output?: any }
 
+export type RpcStreamFrame =
+  | { type: "item"; output?: any }
+  | { type: "error"; error: { type: string; message: string; data?: any } }
+  | { type: "end" }
+
 export type PermissionReply = "once" | "always" | "reject"
 
 export type PtyID = string
@@ -3150,6 +3155,9 @@ export type ConfigEntry =
           codemode_vm?: boolean
           session_tools?: boolean
           all_flags?: boolean
+          scheme_verbosity?: boolean
+          scheme_identity?: boolean
+          scheme_identity_rpc?: boolean
           todo?: boolean
           media_blob?: boolean
           session_asset?: boolean
@@ -5201,6 +5209,15 @@ export type RpcCallInput = {
 }
 
 export type RpcCallOutput = RpcOutput
+
+export type ExperimentalRpcStreamInput = {
+  readonly rpcID: string
+  readonly method: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly input?: JsonValue | undefined
+}
+
+export type ExperimentalRpcStreamOutput = RpcStreamFrame
 
 export type EventSubscribeInput = {
   readonly types?:

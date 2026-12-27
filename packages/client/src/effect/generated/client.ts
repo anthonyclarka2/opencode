@@ -229,6 +229,8 @@ import type {
   SkillListOutput,
   RpcCallInput,
   RpcCallOutput,
+  ExperimentalRpcStreamInput,
+  ExperimentalRpcStreamOutput,
   EventSubscribeInput,
   EventSubscribeOutput,
   PtyListInput,
@@ -1627,6 +1629,22 @@ const EndpointRpcCall = (raw: RawClient["server.rpc"]) => (input: RpcCallInput) 
 
 const adaptGroupRpc = (raw: RawClient["server.rpc"]) => ({ call: EndpointRpcCall(raw) })
 
+const EndpointExperimentalRpcStream = (raw: RawClient["server.rpc"]) => (input: ExperimentalRpcStreamInput) =>
+  preserveStream<ExperimentalRpcStreamOutput>()(
+    Stream.unwrap(
+      raw["rpc.stream"]({
+        params: { rpcID: input["rpcID"], method: input["method"] },
+        query: { location: input["location"] },
+        payload: { input: input["input"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((stream) => stream.pipe(Stream.mapError(mapClientError))),
+      ),
+    ),
+  )
+
+const adaptGroupExperimentalRpc = (raw: RawClient["server.rpc"]) => ({ stream: EndpointExperimentalRpcStream(raw) })
+
 const EndpointEventSubscribe = (raw: RawClient["server.event"]) => (input?: EventSubscribeInput) =>
   preserveStream<EventSubscribeOutput>()(
     Stream.unwrap(
@@ -2528,6 +2546,7 @@ const adaptClient = (raw: RawClient) => {
       integration: adaptGroupExperimentalIntegration(raw["server.integration"]),
       mcp: adaptGroupExperimentalMcp(raw["server.mcp"]),
       file: adaptGroupExperimentalFile(raw["server.fs"]),
+      rpc: adaptGroupExperimentalRpc(raw["server.rpc"]),
       migration: adaptGroupExperimentalMigration(raw["server.migration"]),
       usage: adaptGroupExperimentalUsage(raw["server.usage"]),
       flag: adaptGroupExperimentalFlag(raw["server.flag"]),

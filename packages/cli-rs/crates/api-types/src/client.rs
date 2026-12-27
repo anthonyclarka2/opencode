@@ -1511,6 +1511,20 @@ pub fn rpc_call(input: &RpcCallInput) -> Call<RpcCallOutput> {
     call
 }
 
+/// `POST /api/experimental/rpc/:rpcID/:method` (`stream`)
+pub fn experimental_rpc_stream(input: &ExperimentalRpcStreamInput) -> Call<Sse<ExperimentalRpcStreamOutput>> {
+    let mut call = Call::new("POST", String::new(), Reply::Sse, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/rpc/{}/{}", call.param(&input.rpc_id), call.param(&input.method));
+    call.object();
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    if let Some(value) = &input.input {
+        call.field("input", value);
+    }
+    call
+}
+
 /// `GET /api/event` (`subscribe`)
 pub fn event_subscribe(input: &EventSubscribeInput) -> Call<Sse<EventSubscribeOutput>> {
     let mut call = Call::new("GET", "/api/event".to_owned(), Reply::Sse, 200, &[400, 401]);
@@ -3340,6 +3354,15 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         })()),
         "rpc.call" => Some((|| {
             Ok(rpc_call(&RpcCallInput {
+                rpc_id: field(input, "rpcID")?,
+                method: field(input, "method")?,
+                location: field(input, "location")?,
+                input: field(input, "input")?,
+            })
+            .cast())
+        })()),
+        "experimental.rpc.stream" => Some((|| {
+            Ok(experimental_rpc_stream(&ExperimentalRpcStreamInput {
                 rpc_id: field(input, "rpcID")?,
                 method: field(input, "method")?,
                 location: field(input, "location")?,

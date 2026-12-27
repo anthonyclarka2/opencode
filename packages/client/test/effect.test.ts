@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
-import { Context, DateTime, Effect, Stream } from "effect"
+import { Context, DateTime, Effect, Schema, Stream } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
+import { Rpc } from "@opencode/schema/rpc"
 import {
   AbsolutePath,
   Agent,
@@ -14,6 +15,37 @@ import {
 } from "../src/effect/index"
 
 const synced = { type: "log.synced" as const, aggregateID: "ses_test", seq: Event.Seq.make(1) }
+
+test("a typed RPC stream fails if the server closes without a terminal frame", async () => {
+  const rpc = Rpc.define({
+    id: "truncated",
+    methods: { stream: { stream: true, input: Schema.Undefined, output: Schema.String } },
+    events: {},
+  })
+  const httpClient = HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response('data: {"type":"item","output":"first"}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+      ),
+    ),
+  )
+  const received: string[] = []
+  const error = await Effect.gen(function* () {
+    const sdk = yield* OpenCode.make({ baseUrl: "http://localhost:3000" })
+    return yield* sdk
+      .rpc(rpc)
+      .stream()
+      .pipe(
+        Stream.runForEach((item) => Effect.sync(() => void received.push(item))),
+        Effect.flip,
+      )
+  }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.runPromise)
+  expect(received).toEqual(["first"])
+  expect(error).toMatchObject({ _tag: "ClientError", cause: { message: "RPC stream ended without a terminal frame" } })
+})
 
 test("server.info decodes the readiness response", async () => {
   const httpClient = HttpClient.make((request) =>

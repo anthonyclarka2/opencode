@@ -1,7 +1,7 @@
 import type { RpcApi } from "@opencode/client/effect/api"
 export type { RpcClient } from "@opencode/client/effect/api"
 import type { Rpc } from "@opencode/schema/rpc"
-import type { Effect, Scope } from "effect"
+import type { Effect, Scope, Stream } from "effect"
 import type { Registration } from "./registration.js"
 
 export interface RpcCallContext<M extends Rpc.Method> {
@@ -12,8 +12,12 @@ export type RpcHandlers<D extends Rpc.Definition> = {
   readonly [Name in keyof D["methods"]]: (
     input: Rpc.Output<D["methods"][Name]["input"]>,
     context: RpcCallContext<D["methods"][Name]>,
-  ) => Effect.Effect<Rpc.HandlerOutput<D["methods"][Name]["output"]>, Rpc.HandlerError<D["methods"][Name]>>
+  ) => RpcResult<D["methods"][Name]>
 }
+
+type RpcResult<M extends Rpc.Method> = M extends { readonly stream: true }
+  ? Stream.Stream<Rpc.HandlerOutput<M["output"]>, Rpc.HandlerError<M>>
+  : Effect.Effect<Rpc.HandlerOutput<M["output"]>, Rpc.HandlerError<M>>
 
 export interface RpcRegistration<D extends Rpc.Definition> extends Registration {
   readonly events: {

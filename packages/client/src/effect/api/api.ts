@@ -2223,6 +2223,27 @@ export interface RpcApi<E = never> {
   readonly call: RpcCallOperation<E>
 }
 
+export type ExperimentalRpcStreamInput = {
+  readonly rpcID: string
+  readonly method: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly input?: unknown | undefined
+}
+export type ExperimentalRpcStreamOutput =
+  | { readonly type: "item"; readonly output?: unknown }
+  | {
+      readonly type: "error"
+      readonly error: { readonly type: string; readonly message: string; readonly data?: unknown | undefined }
+    }
+  | { readonly type: "end" }
+export type ExperimentalRpcStreamOperation<E = never> = (
+  input: ExperimentalRpcStreamInput,
+) => Stream.Stream<ExperimentalRpcStreamOutput, E>
+
+export interface ExperimentalRpcApi<E = never> {
+  readonly stream: ExperimentalRpcStreamOperation<E>
+}
+
 export type EventSubscribeInput = {
   readonly types?:
     | ReadonlyArray<
@@ -3597,6 +3618,7 @@ export interface AppApi<E = never> {
     readonly integration: ExperimentalIntegrationApi<E>
     readonly mcp: ExperimentalMcpApi<E>
     readonly file: ExperimentalFileApi<E>
+    readonly rpc: ExperimentalRpcApi<E>
     readonly migration: ExperimentalMigrationApi<E>
     readonly usage: ExperimentalUsageApi<E>
     readonly flag: ExperimentalFlagApi<E>

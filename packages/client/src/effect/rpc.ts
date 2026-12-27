@@ -6,23 +6,19 @@ import type { OpenCodeEvent } from "@opencode/protocol/groups/event"
 import { Effect, Schema, Stream } from "effect"
 import type { RpcArguments, RpcCallOptions } from "../promise/rpc.js"
 import { RpcRuntime } from "../rpc-runtime.js"
-import type { RpcCallInput, RpcCallOutput } from "./api/api.js"
+import type { ExperimentalRpcStreamInput, ExperimentalRpcStreamOutput, RpcCallInput, RpcCallOutput } from "./api/api.js"
+import { ClientError } from "./generated/client-error.js"
 
 type RpcEvent = Extract<OpenCodeEvent, { type: `rpc.${string}` }>
 type DecodeError<S> = S extends Schema.Top ? Schema.SchemaError : never
+type Result<M extends Rpc.Method, E> = M extends { readonly stream: true }
+  ? Stream.Stream<Rpc.Output<M["output"]>, Rpc.MethodError<M> | DecodeError<M["output"]> | E>
+  : Effect.Effect<Rpc.Output<M["output"]>, Rpc.MethodError<M> | DecodeError<M["output"]> | E>
 
-export type RpcClient<
-  D extends Rpc.Definition,
-  E = never,
-  Options = RpcCallOptions,
-  EventError = E,
-> = {
+export type RpcClient<D extends Rpc.Definition, E = never, Options = RpcCallOptions, EventError = E> = {
   readonly [Name in keyof D["methods"]]: (
     ...args: RpcArguments<Rpc.Input<D["methods"][Name]["input"]>, Options>
-  ) => Effect.Effect<
-    Rpc.Output<D["methods"][Name]["output"]>,
-    Rpc.MethodError<D["methods"][Name]> | DecodeError<D["methods"][Name]["output"]> | E
-  >
+  ) => Result<D["methods"][Name], E>
 } & {
   readonly events: {
     readonly subscribe: <Name extends keyof D["events"] & string>(
@@ -35,28 +31,48 @@ export interface RpcApi<E = never, Options = RpcCallOptions, EventError = E> {
   <D extends Rpc.Definition>(definition: D): RpcClient<D, E, Options, EventError>
 }
 
-export function make<CallError, EventError>(
+export function make<CallError, StreamError, EventError>(
   call: (input: RpcCallInput, options?: RpcCallOptions) => Effect.Effect<RpcCallOutput, CallError>,
+  stream: (
+    input: ExperimentalRpcStreamInput,
+    options?: RpcCallOptions,
+  ) => Stream.Stream<ExperimentalRpcStreamOutput, StreamError>,
   subscribe: (input: { readonly types: ReadonlyArray<RpcEvent["type"]> }) => Stream.Stream<OpenCodeEvent, EventError>,
-): RpcApi<Exclude<CallError, RpcError | RpcInternalError> | Rpc.SystemError, RpcCallOptions, EventError> {
+): RpcApi<
+  Exclude<CallError, RpcError | RpcInternalError> | Rpc.SystemError | StreamError | ClientError,
+  RpcCallOptions,
+  EventError
+> {
   return <D extends Rpc.Definition>(definition: D) => {
     const methods = Object.fromEntries(
       Object.entries(definition.methods).map(([name, method]) => [
         name,
         (input?: unknown, options?: RpcCallOptions) => {
-          const result = Effect.gen(function* () {
-            const response = yield* call(
-              {
-                rpcID: definition.id,
-                method: name,
-                input,
-                location: options?.location,
-              },
-              options,
+          const request = { rpcID: definition.id, method: name, input, location: options?.location }
+          const signal = options?.signal
+          if (method.stream) {
+            const result = stream(request, options).pipe(
+              Stream.concat(
+                Stream.fail(new ClientError({ cause: new Error("RPC stream ended without a terminal frame") })),
+              ),
+              Stream.takeUntil((frame) => frame.type !== "item"),
+              Stream.flatMap((frame) => {
+                if (frame.type === "end") return Stream.empty
+                if (frame.type === "error") return Stream.fromEffect(RpcRuntime.readFailure(method, frame.error))
+                return Stream.fromEffect(RpcRuntime.read(method.output, frame.output))
+              }),
             )
+            if (!signal) return result
+            return Stream.suspend(() =>
+              signal.aborted
+                ? Stream.fromEffect(Effect.interrupt)
+                : result.pipe(Stream.interruptWhen(aborted(signal).pipe(Effect.andThen(Effect.interrupt)))),
+            )
+          }
+          const result = Effect.gen(function* () {
+            const response = yield* call(request, options)
             return yield* RpcRuntime.read(method.output, response.output)
           }).pipe(Effect.catch((error) => RpcRuntime.readError(method, error)))
-          const signal = options?.signal
           if (!signal) return result
           return Effect.suspend(() =>
             signal.aborted
@@ -69,19 +85,24 @@ export function make<CallError, EventError>(
     // SAFETY: Every runtime key comes from this definition, and each value is decoded through its corresponding schema.
     // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion
     return Object.assign(methods, {
-        events: {
-          subscribe: (name: keyof D["events"] & string) => {
-            const type = RpcRuntime.eventType(definition, name)
-            if (!Object.hasOwn(definition.events, name)) return Stream.fail(new Error(`Unknown RPC event: ${type}`))
-            const schema = definition.events[name]
-            // Select the RPC type upstream so unrelated events never fill this subscriber's queue.
-            return subscribe({ types: [type] }).pipe(
-              Stream.filter((event): event is RpcEvent => event.type === type),
-              Stream.mapEffect((event) => RpcRuntime.event(definition, name, schema, event)),
-            )
-          },
+      events: {
+        subscribe: (name: keyof D["events"] & string) => {
+          const type = RpcRuntime.eventType(definition, name)
+          if (!Object.hasOwn(definition.events, name)) return Stream.fail(new Error(`Unknown RPC event: ${type}`))
+          const schema = definition.events[name]
+          // Select the RPC type upstream so unrelated events never fill this subscriber's queue.
+          return subscribe({ types: [type] }).pipe(
+            Stream.filter((event): event is RpcEvent => event.type === type),
+            Stream.mapEffect((event) => RpcRuntime.event(definition, name, schema, event)),
+          )
+        },
       },
-    }) as RpcClient<D, Exclude<CallError, RpcError | RpcInternalError> | Rpc.SystemError, RpcCallOptions, EventError>
+    }) as RpcClient<
+      D,
+      Exclude<CallError, RpcError | RpcInternalError> | Rpc.SystemError | StreamError | ClientError,
+      RpcCallOptions,
+      EventError
+    >
   }
 }
 

@@ -5,8 +5,9 @@ export * as IdentityPlugin from "./identity.js"
 import { SystemPart } from "@opencode/ai/effect"
 import { define } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
+import type { RpcCallContext } from "@opencode/plugin/effect/rpc"
 import { Rpc } from "@opencode/schema/rpc"
-import { Context, Effect, Option, Schema } from "effect"
+import { Context, Effect, Option, Schema, Stream } from "effect"
 import { Flag } from "../flag.js"
 import { Model } from "../model.js"
 import source from "./identity.scm" with { type: "text" }
@@ -54,13 +55,22 @@ const make = Effect.gen(function* () {
   })
 })
 
+const RenderOutput = Schema.Struct({ text: Schema.String })
+const renderErrors = { model_not_found: Model.Ref }
+
 export const RenderRpc = Rpc.define({
   id: "experimental.opencode.prompt.identity",
   methods: {
     render: {
       input: Model.Ref,
-      output: Schema.Struct({ text: Schema.String }),
-      errors: { model_not_found: Model.Ref },
+      output: RenderOutput,
+      errors: renderErrors,
+    },
+    renderMany: {
+      stream: true,
+      input: Schema.Array(Model.Ref),
+      output: RenderOutput,
+      errors: renderErrors,
     },
   },
   events: {},
@@ -81,21 +91,27 @@ export const Plugin = define({
       const flags = yield* Effect.serviceOption(Flag.Service)
       if (Option.isNone(flags) || !(yield* flags.value.enabled("scheme_identity_rpc"))) return
       const models = yield* Model.Service
+      const render = Effect.fnUntraced(function* (
+        ref: Model.Ref,
+        context: RpcCallContext<typeof RenderRpc.methods.render>,
+      ) {
+        const lookup = models
+          .get(ref.providerID, ref.id)
+          .pipe(
+            Effect.flatMap((model) =>
+              model
+                ? Effect.succeed(model.name)
+                : Effect.fail(context.error("model_not_found", "Model not found", ref)),
+            ),
+          )
+        const text = yield* renderer.render(ref, lookup).pipe(Effect.catchTag("SchemeError", Effect.die))
+        return { text }
+      })
       yield* ctx.rpc
         .register(RenderRpc, {
-          render: Effect.fnUntraced(function* (ref, context) {
-            const lookup = models
-              .get(ref.providerID, ref.id)
-              .pipe(
-                Effect.flatMap((model) =>
-                  model
-                    ? Effect.succeed(model.name)
-                    : Effect.fail(context.error("model_not_found", "Model not found", ref)),
-                ),
-              )
-            const text = yield* renderer.render(ref, lookup).pipe(Effect.catchTag("SchemeError", Effect.die))
-            return { text }
-          }),
+          render,
+          renderMany: (refs, context) =>
+            Stream.fromIterable(refs).pipe(Stream.mapEffect((ref) => render(ref, context))),
         })
         .pipe(Effect.orDie)
     },

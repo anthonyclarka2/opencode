@@ -1476,6 +1476,9 @@ declare module "opencode:plugin" {
       codemode_vm?: boolean
       session_tools?: boolean
       all_flags?: boolean
+      scheme_verbosity?: boolean
+      scheme_identity?: boolean
+      scheme_identity_rpc?: boolean
       todo?: boolean
       media_blob?: boolean
       session_asset?: boolean
@@ -5412,6 +5415,14 @@ declare module "opencode:plugin" {
             until?: number
           }) => Promise<PushSettings>
         }
+      }
+      rpc: {
+        stream: (input: {
+          rpcID: string
+          method: string
+          location?: { directory?: string }
+          input?: unknown
+        }) => Promise<void>
       }
       session: {
         asset: (input: {

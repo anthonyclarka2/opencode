@@ -229,6 +229,8 @@ import type {
   ExperimentalSkillFileOutput,
   RpcCallInput,
   RpcCallOutput,
+  ExperimentalRpcStreamInput,
+  ExperimentalRpcStreamOutput,
   EventSubscribeInput,
   EventSubscribeOutput,
   PtyListInput,
@@ -1613,6 +1615,24 @@ export function make(options: ClientOptions) {
               declaredStatuses: [400, 401, 404, 502],
               empty: false,
               binary: true,
+            },
+            requestOptions,
+          ),
+      },
+      rpc: {
+        stream: (
+          input: ExperimentalRpcStreamInput,
+          requestOptions?: RequestOptions,
+        ): AsyncIterable<ExperimentalRpcStreamOutput> =>
+          sse<ExperimentalRpcStreamOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/rpc/${encodeURIComponent(input.rpcID)}/${encodeURIComponent(input.method)}`,
+              query: { location: input["location"] },
+              body: { input: input["input"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
             },
             requestOptions,
           ),

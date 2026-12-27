@@ -39,6 +39,7 @@ const layer = Layer.effect(
     const permission = yield* Permission.Service
     const forms = yield* Form.Service
     const rpc = yield* Rpc.Service
+    const retention = yield* Location.Retention
     const project = yield* Project.Service
     const scope = yield* Effect.scope
     const self = Location.Ref.make({ directory: location.directory, workspaceID: location.workspaceID })
@@ -64,7 +65,6 @@ const layer = Layer.effect(
       Effect.forkScoped({ startImmediately: true }),
     )
     let closed = false
-    let retained = 0
     const done = yield* Deferred.make<void>()
     const shutdown = Effect.suspend(() => {
       if (closed) return Deferred.await(done)
@@ -80,16 +80,8 @@ const layer = Layer.effect(
       isClosed: () => closed,
       shutdown,
       awaitShutdown: Deferred.await(done),
-      retain: Effect.acquireRelease(
-        Effect.sync(() => {
-          retained++
-        }),
-        () =>
-          Effect.sync(() => {
-            retained--
-          }),
-      ),
-      isRetained: () => retained > 0,
+      retain: retention.retain,
+      isRetained: retention.isRetained,
     })
   }),
 )
@@ -97,5 +89,5 @@ const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Bus.node, Location.node, Permission.node, Project.node, Form.node, Rpc.node],
+  deps: [Bus.node, Location.node, Location.retentionNode, Permission.node, Project.node, Form.node, Rpc.node],
 })

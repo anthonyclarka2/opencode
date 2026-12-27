@@ -53,6 +53,8 @@ export const make = Effect.fn("OpenCode.make")(function* (options?: { readonly b
     rpc: Object.assign(
       RpcClientRuntime.make(
         (input, options) => raw.rpc.call(input).pipe(Effect.provideService(CurrentHeaders, options?.headers)),
+        (input, options) =>
+          raw.experimental.rpc.stream(input).pipe(Stream.provideService(CurrentHeaders, options?.headers)),
         subscribe,
       ),
       raw.rpc,
