@@ -74,7 +74,11 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
     }
     for outcome in outcomes {
         let effect = state::step(host.dashboard_mut(), Event::FetchDone(outcome));
-        stream::after_fetch(host.dashboard_mut());
+        if let Some(delay) = stream::after_fetch(host.dashboard_mut())
+            && host.is_dashboard_route()
+        {
+            tx.wake_after(delay);
+        }
         if effect != Effect::None {
             state::apply_effect(host, effect, tx);
         }
@@ -186,7 +190,7 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
                                 )),
                             }),
                         );
-                        stream::after_fetch(host.dashboard_mut());
+                        let _ = stream::after_fetch(host.dashboard_mut());
                     }
                     changed = true;
                     tx.instant();
@@ -201,7 +205,7 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
                             )),
                         }),
                     );
-                    stream::after_fetch(host.dashboard_mut());
+                    let _ = stream::after_fetch(host.dashboard_mut());
                     changed = true;
                     tx.instant();
                 }
