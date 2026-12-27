@@ -14,6 +14,7 @@ pub mod controls;
 pub mod dag;
 pub mod detail;
 pub mod editor;
+pub mod existing_project;
 pub mod fixture;
 pub mod host;
 pub mod laser;
@@ -110,6 +111,7 @@ pub fn poll(host: &mut dyn AgentDashboardHost, tx: &mut rune::Tx) -> bool {
         changed = true;
     }
     changed |= r5::poll(host, tx);
+    changed |= existing_project::poll(host, tx);
     changed |= remote::poll(host, tx);
     changed |= laser::poll(host, tx);
 

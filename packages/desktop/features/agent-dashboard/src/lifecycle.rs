@@ -80,6 +80,8 @@ pub fn seed_fixture(state: &mut State, snapshot: Value, focus: Option<(&str, &st
     state.fixture = true;
     state.workspace.capabilities = crate::layout::WorkspaceCapabilities::from_snapshot(&snapshot);
     state.workspace.add_project_open = false;
+    state.workspace.existing_project = Default::default();
+    state.workspace.workflows_ui.open = false;
     state.workspace.laser_flight = None;
     state.snapshot = Some(snapshot);
     state.load = LoadPhase::Ready;

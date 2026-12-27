@@ -21,6 +21,24 @@ pub fn key(host: &mut dyn AgentDashboardHost, ev: &KeyEvent, tx: &mut Tx) -> boo
         }
         return false;
     }
+    if matches!(&ev.key, Key::Escape) && host.dashboard().workspace.add_project_open {
+        crate::toolbar::close_add_project(host, tx);
+        return true;
+    }
+    if crate::existing_project::is_open(host.dashboard()) {
+        if matches!(&ev.key, Key::Escape) {
+            crate::existing_project::close(host, tx);
+            return true;
+        }
+        return false;
+    }
+    if host.dashboard().workspace.workflows_ui.open {
+        if matches!(&ev.key, Key::Escape) {
+            crate::workflows_ui::close_wizard(host, tx);
+            return true;
+        }
+        return false;
+    }
     if matches!(&ev.key, Key::Escape) && host.dashboard().log.open {
         crate::controls::toggle_log(host, tx);
         return true;
