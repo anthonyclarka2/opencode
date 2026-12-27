@@ -635,7 +635,8 @@ pub fn popover<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> Option<El> {
                     choice_guard("Existing Project"),
                     |s, tx| {
                         close_add_project(s, tx);
-                        crate::workflows_ui::open_wizard(s, "existing", tx);
+                        crate::workflows_ui::close_wizard(s, tx);
+                        crate::existing_project::open(s, tx);
                     },
                 )
                 .w_full(),
@@ -649,7 +650,8 @@ pub fn popover<H: AgentDashboardHost + 'static>(s: &H, p: &Pal) -> Option<El> {
                     choice_guard("New Project"),
                     |s, tx| {
                         close_add_project(s, tx);
-                        crate::workflows_ui::open_wizard(s, "new", tx);
+                        crate::existing_project::close(s, tx);
+                        crate::workflows_ui::open_wizard(s, tx);
                     },
                 )
                 .w_full(),

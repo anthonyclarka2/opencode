@@ -29,7 +29,6 @@ impl WizardStage {
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowsUiState {
     pub open: bool,
-    pub mode: &'static str,
     pub stage: WizardStage,
     pub desc_source: &'static str,
     pub editor_dock_active: bool,
@@ -54,7 +53,6 @@ impl Default for WorkflowsUiState {
     fn default() -> Self {
         Self {
             open: false,
-            mode: "new",
             stage: WizardStage::Project,
             desc_source: "inline",
             editor_dock_active: false,
@@ -92,17 +90,14 @@ const EG_CRITICS: [&str; 6] = [
     "egm-synthesizer",
 ];
 
-/// Opens the authoring wizard in `"new"` or `"existing"` mode.
-pub fn open_wizard(host: &mut dyn AgentDashboardHost, mode: &'static str, tx: &mut Tx) {
+/// Opens the New Project authoring wizard and closes the Add Existing Project dialog.
+pub fn open_wizard(host: &mut dyn AgentDashboardHost, tx: &mut Tx) {
+    host.dashboard_mut().workspace.existing_project.phase =
+        crate::existing_project::ExistingProjectPhase::Closed;
     let w = &mut host.dashboard_mut().workspace.workflows_ui;
     w.open = true;
-    w.mode = mode;
     w.stage = WizardStage::Project;
-    w.status_message = if mode == "existing" {
-        "Register an existing local repository".to_owned()
-    } else {
-        "Create a new project, then chain into Features and Roadmap".to_owned()
-    };
+    w.status_message = "Create a new project, then chain into Features and Roadmap".to_owned();
     tx.instant();
 }
 
@@ -580,16 +575,11 @@ pub fn overlay<H: AgentDashboardHost + 'static>(s: &H, p: &Pal, panel_sz: [f32; 
                 .gap(6.0)
                 .center_y()
                 .child(
-                    text(if w.mode == "existing" {
-                        "Add Existing Project"
-                    } else {
-                        "New Project Workflow"
-                    }
-                    .to_owned())
-                    .font(ui::TITLE)
-                    .color(p.text)
-                    .grow(1.0)
-                    .truncate(),
+                    text("New Project Workflow".to_owned())
+                        .font(ui::TITLE)
+                        .color(p.text)
+                        .grow(1.0)
+                        .truncate(),
                 )
                 .child(ui::badge(
                     p,
