@@ -53,9 +53,6 @@ enum Variant {
 }
 
 pub(crate) fn initialize() {
-    if std::env::var("OPENCODE_RUNE_SCHEME_GOAL").as_deref() != Ok("1") {
-        return;
-    }
     match load() {
         Ok(views) => {
             if VIEWS.set(views).is_ok() {

@@ -610,7 +610,9 @@ pub fn run_native() {
     }
     storage::claimed();
     #[cfg(all(feature = "scheme-goal", target_os = "macos", target_arch = "aarch64"))]
-    plugin_host::scheme_goal::initialize();
+    if std::env::var_os("OPENCODE_RUNE_SCHEME_GOAL").is_some_and(|value| value == "1") {
+        plugin_host::scheme_goal::initialize();
+    }
     #[cfg(feature = "frame-profile")]
     if flag("--profile-tabs") {
         tab_profile::run();
