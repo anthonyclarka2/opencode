@@ -6,7 +6,6 @@ import { SidebarTodo, TodoSidebarView } from "../../sidebar/todo"
 import type { TodoStatus } from "../../../util/todo"
 import type { Story } from "./index"
 import { StoryFooter } from "./footer"
-import { loadSchemeTodo } from "./scheme-todo"
 
 const statuses: TodoStatus[] = ["pending", "in_progress", "completed", "cancelled"]
 
@@ -23,7 +22,13 @@ function TodoStory(props: { context: Plugin.Context; scheme?: boolean }) {
   const [todos, setTodos] = createSignal(initial)
   const [selected, setSelected] = createSignal(0)
   const [open, setOpen] = createSignal(true)
-  const [scheme] = createResource(() => props.scheme, loadSchemeTodo)
+  const [scheme] = createResource(
+    () => props.scheme,
+    async () => {
+      const { loadSchemeTodo } = await import("./scheme-todo")
+      return loadSchemeTodo()
+    },
+  )
   const toggle = () => {
     const sidebar = scheme()
     if (sidebar) setOpen(sidebar.toggle(todos().length, open()))
