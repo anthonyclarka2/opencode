@@ -8,7 +8,7 @@ import { sessionLocationMissingStory } from "./session-location-missing"
 import { oneCellSpinnerStory } from "./one-cell-spinner"
 import { linkClicksStory } from "./link-clicks"
 import { highlightsStory } from "./highlights"
-import { todoStory } from "./todo"
+import { schemeTodoStory, todoStory } from "./todo"
 import { mediaStory } from "./media"
 import { jobsStory } from "./composer-jobs"
 
@@ -32,6 +32,7 @@ const stories: Story[] = [
   todoStory,
   mediaStory,
   jobsStory,
+  schemeTodoStory,
 ]
 
 function Commands(props: { context: Plugin.Context }) {

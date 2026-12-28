@@ -1,11 +1,12 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { SessionMessageInfo } from "@opencode/client"
 import { useTerminalDimensions } from "../../../util/terminal-dimensions"
-import { createMemo, createSignal, For } from "solid-js"
-import { SidebarTodo } from "../../sidebar/todo"
+import { createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { SidebarTodo, TodoSidebarView } from "../../sidebar/todo"
 import type { TodoStatus } from "../../../util/todo"
 import type { Story } from "./index"
 import { StoryFooter } from "./footer"
+import { loadSchemeTodo } from "./scheme-todo"
 
 const statuses: TodoStatus[] = ["pending", "in_progress", "completed", "cancelled"]
 
@@ -16,11 +17,18 @@ const initial = [
   { content: "Add a database table for todos", status: "cancelled" as TodoStatus },
 ]
 
-function TodoStory(props: { context: Plugin.Context }) {
+function TodoStory(props: { context: Plugin.Context; scheme?: boolean }) {
   const dimensions = useTerminalDimensions()
   const theme = props.context.theme
   const [todos, setTodos] = createSignal(initial)
   const [selected, setSelected] = createSignal(0)
+  const [open, setOpen] = createSignal(true)
+  const [scheme] = createResource(() => props.scheme, loadSchemeTodo)
+  const toggle = () => {
+    const sidebar = scheme()
+    if (sidebar) setOpen(sidebar.toggle(todos().length, open()))
+  }
+  const narrow = () => dimensions().width < 76
   const messages = createMemo((): SessionMessageInfo[] => [
     {
       id: "fixture-message",
@@ -81,7 +89,7 @@ function TodoStory(props: { context: Plugin.Context }) {
         bind: "down,j",
         title: "Next todo",
         group: "Storybook",
-        run: () => setSelected((index) => Math.min(todos().length - 1, index + 1)),
+        run: () => setSelected((index) => Math.max(0, Math.min(todos().length - 1, index + 1))),
       },
       { bind: "s", title: "Cycle status", group: "Storybook", run: cycle },
       {
@@ -116,14 +124,23 @@ function TodoStory(props: { context: Plugin.Context }) {
         run: () => {
           setTodos(initial)
           setSelected(0)
+          setOpen(true)
         },
       },
+      ...(props.scheme ? [{ bind: "space", title: "Toggle sidebar", group: "Storybook", run: toggle }] : []),
     ],
   }))
 
   return (
     <box width={dimensions().width} height={dimensions().height} backgroundColor={theme.background.base}>
-      <box flexDirection="row" flexGrow={1} paddingTop={1} paddingLeft={2} paddingRight={2} gap={4}>
+      <box
+        flexDirection={narrow() ? "column" : "row"}
+        flexGrow={1}
+        paddingTop={1}
+        paddingLeft={2}
+        paddingRight={2}
+        gap={1}
+      >
         <box flexGrow={1} flexDirection="column">
           <text fg={theme.text.base}>Fixture todowrite input</text>
           <box height={1} />
@@ -136,15 +153,17 @@ function TodoStory(props: { context: Plugin.Context }) {
             )}
           </For>
         </box>
-        <box width={38} flexShrink={0} backgroundColor={theme.background.raised.base} padding={1}>
-          <SidebarTodo context={fixture} sessionID="fixture-session" />
+        <box width={narrow() ? "100%" : 38} flexShrink={0} backgroundColor={theme.background.raised.base} padding={1}>
+          <Show when={props.scheme} fallback={<SidebarTodo context={fixture} sessionID="fixture-session" />}>
+            <TodoSidebarView theme={theme} model={scheme()?.view(todos(), open())} onToggle={toggle} />
+          </Show>
         </box>
       </box>
       <StoryFooter
         context={props.context}
-        title="storybook / todo sidebar"
+        title={props.scheme ? "storybook / Scheme todo sidebar" : "storybook / todo sidebar"}
         details={[`${todos().length} todos`]}
-        message="Hidden when there are no pending or in-progress todos"
+        message="Hidden when the todo list is empty"
         controls={[
           { shortcut: "↑↓", label: "select" },
           { shortcut: "s", label: "cycle status" },
@@ -152,6 +171,7 @@ function TodoStory(props: { context: Plugin.Context }) {
           { shortcut: "c", label: "complete all" },
           { shortcut: "x", label: "clear" },
           { shortcut: "r", label: "reset" },
+          ...(props.scheme ? [{ shortcut: "space", label: "toggle sidebar" }] : []),
           { shortcut: "esc", label: "back" },
         ]}
       />
@@ -163,4 +183,10 @@ export const todoStory: Story = {
   id: "todo",
   title: "Todo sidebar",
   render: (context) => <TodoStory context={context} />,
+}
+
+export const schemeTodoStory: Story = {
+  id: "scheme-todo",
+  title: "Scheme todo sidebar",
+  render: (context) => <TodoStory context={context} scheme />,
 }
