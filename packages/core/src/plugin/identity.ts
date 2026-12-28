@@ -12,7 +12,7 @@ import { Flag } from "../flag.js"
 import { Model } from "../model.js"
 import source from "./identity.scm" with { type: "text" }
 import { OptimizePlugin } from "./optimize.js"
-import { type SchemeError, stringService } from "./scheme-host.js"
+import { type SchemeError, lookupService } from "./scheme-host.js"
 
 export function identity(model: { readonly name: string; readonly ref: Model.Ref }) {
   return [
@@ -43,15 +43,23 @@ const make = Effect.gen(function* () {
       kinds: ["context", "compaction", "generate"],
       render: (ref, lookup) => Effect.map(lookup, (name) => identity({ name, ref })),
     })
+  const { default: bindings } = yield* Effect.promise(
+    () => import("./identity-render.generated.scm", { with: { type: "text" } }),
+  )
   const kinds: Kind[] = []
-  const service = yield* stringService(source, (kind) => {
-    if (kind !== "context" && kind !== "compaction" && kind !== "generate") throw new Error("Invalid identity hook")
-    if (kinds.includes(kind)) throw new Error("Duplicate identity hook")
-    kinds.push(kind)
+  const encode = Schema.encodeSync(RenderRpc.methods.render.input)
+  const service = yield* lookupService(`(let ()\n${bindings}\n${source}\n)`, {
+    args: (ref: Model.Ref) => [encode(ref)],
+    result: Schema.decodeUnknownSync(RenderRpc.methods.render.output),
+    register: (kind) => {
+      if (kind !== "context" && kind !== "compaction" && kind !== "generate") throw new Error("Invalid identity hook")
+      if (kinds.includes(kind)) throw new Error("Duplicate identity hook")
+      kinds.push(kind)
+    },
   }).pipe(Effect.orDie)
   return Service.of({
     kinds,
-    render: (ref, lookup) => service.call([ref.providerID, ref.id], lookup),
+    render: (ref, lookup) => service.call(ref, lookup).pipe(Effect.map((result) => result.text)),
   })
 })
 

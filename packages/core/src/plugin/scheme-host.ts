@@ -31,12 +31,16 @@ function checked<A>(run: () => A) {
 
 // Scheme returns an opaque request. Only the caller's fiber runs the lookup
 // and resumes the continuation, so interruption cannot leave a pending callback.
-export const stringService = Effect.fn("Scheme.stringService")(function* (
+export const lookupService = Effect.fn("Scheme.lookupService")(function* <Input, Output>(
   source: string,
-  register?: (kind: unknown) => void,
+  options: {
+    readonly args: (input: Input) => readonly unknown[]
+    readonly result: (value: unknown) => Output
+    readonly register?: (kind: unknown) => void
+  },
 ) {
   // A new interpreter alone still shares mutable variables captured by a closure.
-  const instantiate = (registration: typeof register) =>
+  const instantiate = (registration: typeof options.register) =>
     Effect.gen(function* () {
       const program = yield* procedure(source)
       const operation = yield* checked(() => {
@@ -46,12 +50,11 @@ export const stringService = Effect.fn("Scheme.stringService")(function* (
       })
       return { ...program, operation }
     })
-  yield* instantiate(register)
-  const call = <E, R>(args: readonly string[], lookup: Effect.Effect<string, E, R>) =>
+  yield* instantiate(options.register)
+  const call = <E, R>(input: Input, lookup: Effect.Effect<string, E, R>) =>
     Effect.gen(function* () {
       const program = yield* instantiate(undefined)
       const resume = yield* checked(() => {
-        if (!args.every((arg) => typeof arg === "string")) throw new Error("Expected string arguments")
         const token = {}
         let continuation: unknown
         function request(...values: unknown[]) {
@@ -60,20 +63,32 @@ export const stringService = Effect.fn("Scheme.stringService")(function* (
           continuation = values[0]
           return token
         }
-        if (program.vm.invoke_closure(program.operation, [request, ...args]) !== token)
+        if (program.vm.invoke_closure(program.operation, [request, ...options.args(input)]) !== token)
           throw new Error("Expected a lookup request")
         return continuation
       })
       const value = yield* lookup
       return yield* checked(() => {
         if (typeof value !== "string") throw new Error("Expected a string lookup result")
-        const text = program.vm.invoke_closure(resume, [value])
-        if (typeof text !== "string") throw new Error("Expected a Scheme string result")
-        return text
+        return options.result(program.vm.invoke_closure(resume, [value]))
       })
     })
   return { call }
 })
+
+export function stringService(source: string, register?: (kind: unknown) => void) {
+  return lookupService(source, {
+    args: (input: readonly string[]) => {
+      if (!input.every((arg) => typeof arg === "string")) throw new Error("Expected string arguments")
+      return input
+    },
+    result: (value) => {
+      if (typeof value !== "string") throw new Error("Expected a Scheme string result")
+      return value
+    },
+    register,
+  })
+}
 
 export const sessionDefaults = Effect.fn("Scheme.sessionDefaults")(function* (ctx: Context, source: string) {
   const { vm, setup, BiwaScheme } = yield* procedure(source).pipe(Effect.orDie)
