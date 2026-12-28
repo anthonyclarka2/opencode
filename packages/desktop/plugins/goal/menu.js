@@ -19,7 +19,6 @@ menu.render = function (view, props, deps) {
     const I18n = deps.I18n;
     const Popover = deps.Popover;
     const changed = deps.changed;
-    const VIEWS = deps.VIEWS;
     const sid = props.sessionId;
     const server = deps.readServer();
     const skey = deps.sessionKey(server, sid);
@@ -45,20 +44,9 @@ menu.render = function (view, props, deps) {
             }
             return ui.button(btnProps);
         }
-        const actions = [];
-        if (goal.status === "active") {
-            actions.push(button("pause", "pause"));
-        } else if (goal.status === "paused") {
-            actions.push(button("resume", "resume"));
-        }
-        // A reached goal has nothing left to stop, so clearing it only dismisses the pill.
-        if (goal.status === "complete") {
-            actions.push(button("clear", "dismiss"));
-        } else {
-            actions.push(button("clear", "clear", "danger"));
-        }
-        const look = VIEWS[goal.status];
-        const statusText = look && look.status ? I18n.T(look.status) : "";
+        const look = deps.views[goal.status];
+        const actions = look.actions.map((item) => button(item.action, item.label, item.variant));
+        const statusText = I18n.T(look.status);
         const reason = goal.reason;
         const objectiveLabel = reason
             ? goal.objective
@@ -77,7 +65,7 @@ menu.render = function (view, props, deps) {
             );
             summary.push(
                 ui.col({ key: "goal-why", w: "full" }, [
-                    ui.text(statusText, STATUS, look && look.color ? { key: "goal-status", color: look.color } : { key: "goal-status" }),
+                    ui.text(statusText, STATUS, { key: "goal-status", color: look.color }),
                     // Bound the reason vertically like the objective so long reviewer verdicts
                     // never push the Dismiss / Clear action row out of the popover.
                     ui.col({ key: "goal-reason-scroll", w: "full", maxH: 160, scrollY: true, role: "region", focusable: true, label: reason }, [

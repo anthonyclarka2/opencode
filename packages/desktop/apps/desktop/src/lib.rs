@@ -609,6 +609,8 @@ pub fn run_native() {
         return launch::trace::finish(0);
     }
     storage::claimed();
+    #[cfg(all(feature = "scheme-goal", target_os = "macos", target_arch = "aarch64"))]
+    plugin_host::scheme_goal::initialize();
     #[cfg(feature = "frame-profile")]
     if flag("--profile-tabs") {
         tab_profile::run();

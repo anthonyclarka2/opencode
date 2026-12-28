@@ -3,10 +3,20 @@
 
 // The pill and the popover's status line of each goal status (`renderer.tsx`). The glyphs are the
 // plugin's own `icons/*.svg`, tinted by `tone`.
-const VIEWS = {
-    active: { label: "active", status: "statusActive", icon: "active", tone: "accent", color: "text-interactive" },
-    paused: { label: "paused", status: "statusPaused", icon: "paused", tone: "warning", color: "status-warning" },
-    complete: { label: "reached", status: "statusFinished", icon: "complete", tone: "success", color: "status-success" },
+const CLEAR = { action: "clear", label: "clear", variant: "danger" };
+const DEFAULT_VIEWS = {
+    active: {
+        label: "active", status: "statusActive", icon: "active", tone: "accent", color: "text-interactive",
+        actions: [{ action: "pause", label: "pause" }, CLEAR],
+    },
+    paused: {
+        label: "paused", status: "statusPaused", icon: "paused", tone: "warning", color: "status-warning",
+        actions: [{ action: "resume", label: "resume" }, CLEAR],
+    },
+    complete: {
+        label: "reached", status: "statusFinished", icon: "complete", tone: "success", color: "status-success",
+        actions: [{ action: "clear", label: "dismiss" }],
+    },
 };
 
 const controller = {};
@@ -22,6 +32,7 @@ controller.create = function (deps) {
     const machine = deps.machine;
     const shared = deps.shared;
     const tracksServer = deps.tracksServer;
+    const views = deps.views || DEFAULT_VIEWS;
     const state = machine.new();
     let attachTimer = null;
     // Attempt numbers are unique across snapshots, retries, and independent user commands.
@@ -285,7 +296,7 @@ controller.create = function (deps) {
         if (goal == null) {
             return null;
         }
-        const view = VIEWS[goal.status];
+        const view = views[goal.status];
         return { label: I18n.T(view.label), icon: view.icon, tone: view.tone };
     }
 
@@ -330,7 +341,7 @@ controller.create = function (deps) {
         I18n,
         Popover,
         changed,
-        VIEWS,
+        views,
         readServer,
         sessionKey: (server, sessionId) => machine.sessionKey(server, sessionId),
         goal: (skey) => machine.goal(state, skey),

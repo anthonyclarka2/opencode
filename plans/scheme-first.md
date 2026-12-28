@@ -40,7 +40,7 @@ The runtime remains open. Compare BiwaScheme in Bun with Steel through Node-API 
 4. **Both languages stream through the same RPC contract.** `renderMany` accepts an array of model references and renders each model in order as the consumer pulls. The generated endpoint `POST /api/experimental/rpc/:rpcID/:method` sends an SSE frame for each item, then one end or error frame. The typed Effect client decodes outputs and declared errors and treats an early EOF as a failure. Registration disposal and Location shutdown release paused streams before the next pull. [Core tests](../packages/core/test/plugin/identity-rpc.test.ts) cover both renderers and Location lifetime. [Server tests](../packages/server/test/rpc-stream.test.ts) verify framing and cancellation over loopback.
 5. **Generate bindings.** The bundled identity plugin uses a [generated unary binding](#identity-bindings). Both languages share encoded RPC fixtures. Extend coverage to tools, agents, session operations and configuration.
 6. **Port a Core service.** The [skill instructions service](#skill-instructions-service) uses Scheme to select and render guidance when enabled.
-7. **Prove UI ownership.** The `scheme-todo` Storybook preview uses Scheme to choose the todo sidebar view and handle disclosure. The existing OpenTUI renderer draws the result. The next UI milestone is the desktop goal contribution on macOS arm64.
+7. **Prove UI ownership.** The `scheme-todo` Storybook preview uses Scheme to choose the todo sidebar view and handle disclosure. The [desktop Goal preview](#desktop-goal-preview) uses Scheme for the pill and menu on macOS arm64.
 8. **Port a tool.** The [todo tool](#todo-tool) can use Scheme behind its existing tool interface.
 9. **Prove deployment and rollback.** The [native CLI smoke test](scheme-research.md#native-cli-smoke-test) passed with both flags enabled and again with both disabled. Both runs sent one identity block and requested low verbosity. Test installation, reload, approval, change detection and revocation before promotion.
 
@@ -76,6 +76,14 @@ Run `OPENCODE_STORY=scheme-todo bun run dev:live` to open the preview. The bundl
 Set `OPENCODE_FLAGS=todo,scheme_todowrite` to select the Scheme implementation of `todowrite`. Both flags accept explicit settings under `experimental`. The `todo` flag controls tool registration. TypeScript remains the default implementation when the tool is enabled.
 
 The host checks permission and validates the existing tool input and output. The bundled [Scheme procedure](../packages/core/src/tool/plugin/todo.scm) builds the structured result and metadata and summarizes todos by status. It uses the host's JSON string encoder for active task descriptions. Both implementations preserve the existing tool name and result format.
+
+## Desktop Goal preview
+
+On macOS arm64, run `OPENCODE_RUNE_SCHEME_GOAL=1 cargo run --profile dev-fast -p opencode-desktop --no-default-features --features scheme-goal` from `packages/desktop`. Open a session with a goal to see the composer pill and its menu.
+
+Steel evaluates the bundled [Goal presentation](../packages/desktop/plugins/goal/presentation.scm) once at startup. Scheme selects the pill label, icon, tone, and menu actions for active, paused, and complete goals. The app gives the result only to the bundled Goal plugin. Each window retains its existing session routing and command dispatch. The existing renderer handles localization, accessibility, and events. If Scheme cannot load the presentation, the plugin uses its JavaScript default.
+
+This preview uses bundled Scheme source. Local source enrollment and reload remain later milestones.
 
 ## Desktop live-editing example
 

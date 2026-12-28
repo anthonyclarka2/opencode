@@ -183,6 +183,16 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, hot: &JsObj) -> JsResult<Val>
     let v_id = ctx.new_str(&half.id);
     ctx.obj_set(obj, k_id, v_id);
 
+    #[cfg(all(feature = "scheme-goal", target_os = "macos", target_arch = "aarch64"))]
+    if half.kind == Kind::Window
+        && half.is_builtin("goal")
+        && let Some(views) = crate::plugin_host::scheme_goal::views()
+    {
+        let key = ctx.key("schemeGoalViews");
+        let value = json_to_val(ctx, views);
+        ctx.obj_set(obj, key, value);
+    }
+
     let k_half = ctx.key("half");
     let v_half = ctx.new_str(if half.kind == Kind::Window { "window" } else { "app" });
     ctx.obj_set(obj, k_half, v_half);

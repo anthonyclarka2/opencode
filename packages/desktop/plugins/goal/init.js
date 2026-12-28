@@ -47,6 +47,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 Popover,
                 changed,
                 machine: getMachine(),
+                views: ctx.schemeGoalViews,
                 shared,
                 tracksServer,
             });

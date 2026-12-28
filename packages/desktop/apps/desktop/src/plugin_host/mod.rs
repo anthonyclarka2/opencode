@@ -20,6 +20,8 @@
 
 pub mod aux_windows;
 mod feature;
+#[cfg(all(feature = "scheme-goal", target_os = "macos", target_arch = "aarch64"))]
+pub(crate) mod scheme_goal;
 pub(crate) mod bridge;
 pub mod native;
 pub(crate) mod runtime;
