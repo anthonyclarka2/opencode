@@ -39,9 +39,10 @@ The runtime remains open. Compare BiwaScheme in Bun with Steel through Node-API 
 3. **Both languages call Effect services.** The [identity plugin](../packages/core/src/plugin/identity.ts) uses one renderer for its hooks and for `render` and `renderMany` on `experimental.opencode.prompt.identity`. Set `OPENCODE_FLAGS=scheme_identity_rpc` or `experimental.scheme_identity_rpc: true` before plugin activation to register the methods. The separate `scheme_identity` flag selects the renderer. Scheme requests the model name and resumes on the caller's fiber.
 4. **Both languages stream through the same RPC contract.** `renderMany` accepts an array of model references and renders each model in order as the consumer pulls. The generated endpoint `POST /api/experimental/rpc/:rpcID/:method` sends an SSE frame for each item, then one end or error frame. The typed Effect client decodes outputs and declared errors and treats an early EOF as a failure. Registration disposal and Location shutdown release paused streams before the next pull. [Core tests](../packages/core/test/plugin/identity-rpc.test.ts) cover both renderers and Location lifetime. [Server tests](../packages/server/test/rpc-stream.test.ts) verify framing and cancellation over loopback.
 5. **Generate bindings.** The bundled identity plugin uses a [generated unary binding](#identity-bindings). Both languages share encoded RPC fixtures. Extend coverage to tools, agents, session operations and configuration.
-6. **Port a Core service.** The [skill instructions service](#skill-instructions-service) can use Scheme to select and render guidance through its existing Effect interface.
+6. **Port a Core service.** The [skill instructions service](#skill-instructions-service) uses Scheme to select and render guidance when enabled.
 7. **Prove UI ownership.** The `scheme-todo` Storybook preview uses Scheme to choose the todo sidebar view and handle disclosure. The existing OpenTUI renderer draws the result. The next UI milestone is the desktop goal contribution on macOS arm64.
-8. **Prove deployment and rollback.** The [native CLI smoke test](scheme-research.md#native-cli-smoke-test) passed with both flags enabled and again with both disabled. Both runs sent one identity block and requested low verbosity. Test installation, reload, approval, change detection and revocation before promotion.
+8. **Port a tool.** The [todo tool](#todo-tool) can use Scheme behind its existing tool interface.
+9. **Prove deployment and rollback.** The [native CLI smoke test](scheme-research.md#native-cli-smoke-test) passed with both flags enabled and again with both disabled. Both runs sent one identity block and requested low verbosity. Test installation, reload, approval, change detection and revocation before promotion.
 
 Compare both embeddings with the same Scheme policy and callbacks. Measure release cold start, warm calls, allocation, cancellation latency, error locations and cleanup after reload. Test Bun and the Node build on each supported OS. Set performance budgets from the existing TypeScript feature before choosing a runtime. Defer a universal binding generator until at least two features share the same requirements.
 
@@ -69,6 +70,12 @@ The bundled [Scheme procedure](../packages/core/src/skill/instructions.scm) sele
 ## Todo sidebar preview
 
 Run `OPENCODE_STORY=scheme-todo bun run dev:live` to open the preview. The bundled [Scheme procedure](../packages/tui/src/feature-plugins/system/storybook/todo.scm) supplies the heading, visible rows, disclosure state and remaining count. It also handles the toggle action. OpenTUI renders the same sidebar view that the regular TUI uses. The preview keeps todo edits and disclosure state in the story.
+
+## Todo tool
+
+Set `OPENCODE_FLAGS=todo,scheme_todowrite` to select the Scheme implementation of `todowrite`. Both flags accept explicit settings under `experimental`. The `todo` flag controls tool registration. TypeScript remains the default implementation when the tool is enabled.
+
+The host checks permission and validates the existing tool input and output. The bundled [Scheme procedure](../packages/core/src/tool/plugin/todo.scm) builds the structured result and metadata and summarizes todos by status. It uses the host's JSON string encoder for active task descriptions. Both implementations preserve the existing tool name and result format.
 
 ## Desktop live-editing example
 

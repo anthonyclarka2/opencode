@@ -1,7 +1,9 @@
-import { describe, expect } from "bun:test"
+import { describe, expect, spyOn } from "bun:test"
+import BiwaScheme from "biwascheme"
 import { Effect, Stream } from "effect"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Flag } from "@opencode/core/flag"
+import { Permission } from "@opencode/core/permission"
 import { Session } from "@opencode/core/session"
 import { Tool } from "@opencode/core/tool"
 import { TodoTool } from "@opencode/core/tool/plugin/todo"
@@ -22,11 +24,20 @@ const todos = [
 
 const it = testEffect(AppNodeBuilder.build(Tool.node, toolNodeReplacements()))
 
-const setup = (experimental: ConfigExperimental.Info | undefined) =>
+const setup = (experimental: ConfigExperimental.Info | undefined, overrides?: string, denied = false) =>
   Effect.gen(function* () {
     yield* registerToolPlugin(TodoTool.Plugin, { event: { subscribe: () => Stream.never } }).pipe(
-      Effect.provide(Flag.testLayer([document(experimental)])),
-      Effect.provide(permissionLayer({ assert: () => Effect.void })),
+      Effect.provide(Flag.testLayer([document(experimental)], { overrides })),
+      Effect.provide(
+        permissionLayer({
+          assert: (input) =>
+            denied
+              ? Effect.fail(
+                  new Permission.BlockedError({ rules: [], permission: input.action, resources: input.resources }),
+                )
+              : Effect.void,
+        }),
+      ),
     )
     return yield* Tool.Service
   })
@@ -39,6 +50,7 @@ describe("TodoTool", () => {
     Effect.gen(function* () {
       expect(yield* names(yield* setup(undefined))).not.toContain(TodoTool.name)
       expect(yield* names(yield* setup(new ConfigExperimental.Info({ todo: false })))).not.toContain(TodoTool.name)
+      expect(yield* names(yield* setup(undefined, "scheme_todowrite"))).not.toContain(TodoTool.name)
     }),
   )
 
@@ -66,6 +78,31 @@ describe("TodoTool", () => {
         ],
         metadata: { todos },
       })
+    }),
+  )
+
+  it.effect("uses Scheme only on opt-in and after permission, with identical tool results", () =>
+    Effect.gen(function* () {
+      using invoke = spyOn(BiwaScheme.Interpreter.prototype, "invoke_closure")
+      const fixture = [...todos, { content: '模型 "quoted"\n🧪', status: "in_progress" }] as const
+      const run = (overrides?: string, denied?: boolean) =>
+        Effect.gen(function* () {
+          const registry = yield* setup(enabled, overrides, denied)
+          return yield* Effect.forEach([fixture, []], (todos) =>
+            executeTool(registry, {
+              sessionID,
+              ...toolIdentity,
+              call: { type: "tool-call", id: "call-todo", name: TodoTool.name, input: { todos } },
+            }),
+          )
+        }).pipe(Effect.scoped)
+      const native = yield* run("all")
+      expect(native[0]?.status).toBe("completed")
+      expect(native[1]?.content).toEqual([{ type: "text", text: "Todos cleared" }])
+      for (const result of yield* run("scheme_todowrite", true)) expect(result.status).toBe("error")
+      expect(invoke).not.toHaveBeenCalled()
+      expect(yield* run("scheme_todowrite")).toEqual(native)
+      expect(invoke).toHaveBeenCalledTimes(2)
     }),
   )
 })

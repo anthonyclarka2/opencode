@@ -3159,6 +3159,7 @@ export type ConfigEntry =
           scheme_identity?: boolean
           scheme_identity_rpc?: boolean
           scheme_skill_instructions?: boolean
+          scheme_todowrite?: boolean
           todo?: boolean
           media_blob?: boolean
           session_asset?: boolean

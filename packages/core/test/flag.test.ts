@@ -42,6 +42,7 @@ const every = (
   scheme_identity: { enabled: false, source: "default" },
   scheme_identity_rpc: { enabled: false, source: "default" },
   scheme_skill_instructions: { enabled: false, source: "default" },
+  scheme_todowrite: { enabled: false, source: "default" },
   opencode_api: local,
 })
 
@@ -64,6 +65,7 @@ describe("Flag.resolve", () => {
     "scheme_identity",
     "scheme_identity_rpc",
     "scheme_skill_instructions",
+    "scheme_todowrite",
   ] as const)("%s is opt-in only: on only when named in OPENCODE_FLAGS or experimental.%s", (key) => {
     expect(Flag.resolve({ entries: [], channel: "dev", overrides: "all" })[key]).toEqual({
       enabled: false,

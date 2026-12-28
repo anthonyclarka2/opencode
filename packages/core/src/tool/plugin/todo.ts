@@ -5,7 +5,9 @@ import type { Context } from "@opencode/plugin/effect/plugin"
 import { Effect, Schema } from "effect"
 import { Flag } from "../../flag.js"
 import { Permission } from "../../permission.js"
+import { syncProcedure } from "../../plugin/scheme-host.js"
 import DESCRIPTION from "../todowrite.txt"
+import source from "./todo.scm" with { type: "text" }
 
 export const name = "todowrite"
 
@@ -25,6 +27,9 @@ export const Output = Schema.Struct({
   todos: Schema.Array(Info),
 })
 export type Output = typeof Output.Type
+const decodeResult = Schema.decodeUnknownSync(
+  Schema.Struct({ output: Output, content: Schema.String, metadata: Output }),
+)
 
 export const summarize = (todos: ReadonlyArray<Info>) => {
   if (todos.length === 0) return "Todos cleared"
@@ -45,6 +50,8 @@ export const Plugin = {
     const permission = yield* Permission.Service
     const flags = yield* Flag.Service
     const enabled = () => flags.current().todo.enabled
+    const scheme = yield* Effect.cached(syncProcedure(source))
+    const failure = (error: unknown) => new ToolFailure({ message: "Unable to update todos", error })
 
     yield* ctx.tool
       .transform((editor) => {
@@ -56,21 +63,28 @@ export const Plugin = {
           input: Input,
           output: Output,
           execute: (input, context) =>
-            permission
-              .assert({
-                action: name,
-                resources: ["*"],
-                save: ["*"],
-                ...Permission.invocation(context),
-              })
-              .pipe(
-                Effect.mapError((error) => new ToolFailure({ message: "Unable to update todos", error })),
-                Effect.as({
+            Effect.gen(function* () {
+              yield* permission
+                .assert({
+                  action: name,
+                  resources: ["*"],
+                  save: ["*"],
+                  ...Permission.invocation(context),
+                })
+                .pipe(Effect.mapError(failure))
+              if (!(yield* flags.enabled("scheme_todowrite"))) {
+                return {
                   output: { todos: input.todos },
                   content: summarize(input.todos),
                   metadata: { todos: input.todos },
-                }),
-              ),
+                }
+              }
+              const invoke = yield* scheme.pipe(Effect.mapError(failure))
+              return yield* Effect.try({
+                try: () => decodeResult(invoke(input.todos, JSON.stringify)),
+                catch: failure,
+              })
+            }),
         })
       })
       .pipe(Effect.orDie)

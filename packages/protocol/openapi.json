@@ -21878,6 +21878,9 @@
               "scheme_skill_instructions": {
                 "type": "boolean"
               },
+              "scheme_todowrite": {
+                "type": "boolean"
+              },
               "todo": {
                 "type": "boolean"
               },

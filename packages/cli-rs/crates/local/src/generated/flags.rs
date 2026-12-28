@@ -6,6 +6,7 @@ pub const FLAGS: &[&str] = &[
     "scheme_identity",
     "scheme_identity_rpc",
     "scheme_skill_instructions",
+    "scheme_todowrite",
     "todo",
     "media_blob",
     "session_asset",
@@ -38,6 +39,7 @@ pub const OPT_IN_ONLY: &[&str] = &[
     "scheme_identity",
     "scheme_identity_rpc",
     "scheme_skill_instructions",
+    "scheme_todowrite",
 ];
 
 /// Flags that stay off outside local and dev builds, whatever turns them on.
