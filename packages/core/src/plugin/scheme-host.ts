@@ -115,3 +115,9 @@ export const sessionDefaults = Effect.fn("Scheme.sessionDefaults")(function* (ct
   vm.invoke_closure(setup, [register, Provider.aisdk])
   for (const hook of hooks) yield* hook
 })
+
+// For bundled operations that return immediately without a host Effect.
+export const syncProcedure = Effect.fn("Scheme.syncProcedure")(function* (source: string) {
+  const program = yield* procedure(source)
+  return (...args: unknown[]) => program.vm.invoke_closure(program.setup, args)
+})

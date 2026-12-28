@@ -38,9 +38,10 @@ The runtime remains open. Compare BiwaScheme in Bun with Steel through Node-API 
 2. **A second built-in uses the same adapter.** Enable [Scheme identity](../packages/core/src/plugin/identity.scm) independently with `OPENCODE_FLAGS=scheme_identity` or `experimental.scheme_identity: true`. Scheme selects three hooks and formats the model block. All four combinations passed the [unchanged identity](../packages/core/test/plugin/identity.test.ts) and verbosity suites.
 3. **Both languages call Effect services.** The [identity plugin](../packages/core/src/plugin/identity.ts) uses one renderer for its hooks and for `render` and `renderMany` on `experimental.opencode.prompt.identity`. Set `OPENCODE_FLAGS=scheme_identity_rpc` or `experimental.scheme_identity_rpc: true` before plugin activation to register the methods. The separate `scheme_identity` flag selects the renderer. Scheme requests the model name and resumes on the caller's fiber.
 4. **Both languages stream through the same RPC contract.** `renderMany` accepts an array of model references and renders each model in order as the consumer pulls. The generated endpoint `POST /api/experimental/rpc/:rpcID/:method` sends an SSE frame for each item, then one end or error frame. The typed Effect client decodes outputs and declared errors and treats an early EOF as a failure. Registration disposal and Location shutdown release paused streams before the next pull. [Core tests](../packages/core/test/plugin/identity-rpc.test.ts) cover both renderers and Location lifetime. [Server tests](../packages/server/test/rpc-stream.test.ts) verify framing and cancellation over loopback.
-5. **Generate bindings.** The bundled identity plugin uses a [generated unary binding](#identity-bindings). Both languages share encoded RPC fixtures. Replace a non-plugin Core service behind its existing Effect interface next. Extend coverage to tools, agents, session operations and configuration.
-6. **Prove UI ownership.** Port the TUI todo sidebar and desktop goal contribution in separate changes. Keep rendering and scheduling native. Scheme supplies the view and actions. A translated formatting helper alone cannot establish UI parity.
-7. **Prove deployment and rollback.** The [native CLI smoke test](scheme-research.md#native-cli-smoke-test) passed with both flags enabled and again with both disabled. Both runs sent one identity block and requested low verbosity. Test installation, reload, approval, change detection and revocation before promotion.
+5. **Generate bindings.** The bundled identity plugin uses a [generated unary binding](#identity-bindings). Both languages share encoded RPC fixtures. Extend coverage to tools, agents, session operations and configuration.
+6. **Port a Core service.** The [skill instructions service](#skill-instructions-service) can use Scheme to select and render guidance through its existing Effect interface.
+7. **Prove UI ownership.** Port the TUI todo sidebar and desktop goal contribution in separate changes. Keep rendering and scheduling native. Scheme supplies the view and actions. A translated formatting helper alone cannot establish UI parity.
+8. **Prove deployment and rollback.** The [native CLI smoke test](scheme-research.md#native-cli-smoke-test) passed with both flags enabled and again with both disabled. Both runs sent one identity block and requested low verbosity. Test installation, reload, approval, change detection and revocation before promotion.
 
 Compare both embeddings with the same Scheme policy and callbacks. Measure release cold start, warm calls, allocation, cancellation latency, error locations and cleanup after reload. Test Bun and the Node build on each supported OS. Set performance budgets from the existing TypeScript feature before choosing a runtime. Defer a universal binding generator until at least two features share the same requirements.
 
@@ -58,6 +59,12 @@ The identity plugin uses this handwritten descriptor for `session.context`.
 | Input        | The host projects `event.model` to the encoded `Model.Ref` and passes it to the Scheme renderer. |
 | Host lookup  | The host resolves the model name with the session lookup on the caller's Effect fiber.           |
 | Output       | Scheme constructs the identity text record. The host inserts a system part at index `1`.         |
+
+## Skill instructions service
+
+The [skill instructions service](../packages/core/src/skill/instructions.ts) uses TypeScript by default. Set `OPENCODE_FLAGS=scheme_skill_instructions` or `experimental.scheme_skill_instructions: true` to select Scheme for a Location. The service checks the flag on each load, so a config update can switch implementations within a session.
+
+The bundled [Scheme procedure](../packages/core/src/skill/instructions.scm) selects and orders eligible summaries. It renders the full list, individual entries and the removal notice. The host checks permissions before it sends skill metadata to Scheme. Both implementations use the same snapshot key, codec and list update rule. [Parity tests](../packages/core/test/skill/instructions.test.ts) check the saved values, prompt text and interpreter calls.
 
 ## Desktop live-editing example
 

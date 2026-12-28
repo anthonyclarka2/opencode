@@ -1,8 +1,11 @@
+/// <reference path="../../src/plugin/scheme.d.ts" />
+
 import path from "path"
-import { describe, expect } from "bun:test"
+import { describe, expect, spyOn } from "bun:test"
 import { Effect, Layer } from "effect"
 import { Agent } from "@opencode/core/agent"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+import { Flag } from "@opencode/core/flag"
 import { PermissionPolicy } from "@opencode/core/permission/policy"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Skill } from "@opencode/core/skill"
@@ -40,12 +43,18 @@ const manual = Skill.Info.make({
   content: "Manual guidance",
 })
 
-const layer = (list: () => Skill.Info[]) =>
+const makeLayer = (list: () => Skill.Info[], overrides?: string) =>
   AppNodeBuilder.build(SkillInstructions.node, [
     Skill.node.replace(Layer.mock(Skill.Service, { list: () => Effect.succeed(list()) })),
+    Flag.node.replace(Flag.testLayer([], { overrides })),
   ])
 
-describe("SkillInstructions", () => {
+describe.each([
+  ["TypeScript", undefined],
+  ["Scheme", "scheme_skill_instructions"],
+] as const)("SkillInstructions (%s)", (_, overrides) => {
+  const layer = (list: () => Skill.Info[]) => makeLayer(list, overrides)
+
   it.effect("renders described agent skills and updates the complete available list", () => {
     const agent = Agent.Info.make({
       ...Agent.Info.default(build),
@@ -214,3 +223,60 @@ describe("SkillInstructions", () => {
     }).pipe(Effect.provide(layer(() => [effect])))
   })
 })
+
+it.effect("interprets Scheme selection and rendering only with the explicit flag", () =>
+  Effect.gen(function* () {
+    const { default: BiwaScheme } = yield* Effect.promise(() => import("biwascheme"))
+    using invoke = spyOn(BiwaScheme.Interpreter.prototype, "invoke_closure")
+    const policy = PermissionPolicy.fromRules([{ action: "skill", resource: "denied", effect: "deny" }])
+    const unicode = Skill.Info.make({
+      ...effect,
+      id: Skill.ID.make("étoile"),
+      name: Skill.Name.make('"Echo" 森'),
+      description: "line one\nline two 🌲",
+    })
+    const empty = Skill.Info.make({ ...effect, id: Skill.ID.make("z"), description: "", autoinvoke: true })
+    const key = "core/skill-guidance"
+    const run = (overrides?: string) => {
+      let skills = [empty, unicode, manual, denied, hidden, effect]
+      return Effect.gen(function* () {
+        const service = yield* SkillInstructions.Service
+        const instructions = yield* service.load(policy)
+        const initial = yield* readInitial(instructions)
+        const previous = initial.values[key]
+        const expected = [
+          { id: "effect", name: "Effect", description: "Build applications with Effect" },
+          { id: "étoile", name: '"Echo" 森', description: "line one\nline two 🌲" },
+          { id: "z", name: "Effect", description: "" },
+        ]
+        expect(previous).toEqual(expected)
+        const reordered = expected.toReversed()
+        const replacement = instructions[0]?.changed(reordered, previous)
+        expect(replacement).toBe(
+          `The available skills have changed. This list supersedes the previous available skills list.\n${initial.text}`,
+        )
+
+        skills = [empty, denied, Skill.Info.make({ ...unicode, description: "新しい説明" })]
+        const delta = yield* service.load(policy).pipe(Effect.flatMap((source) => readUpdate(source, initial)))
+        skills = [manual, hidden, denied]
+        const removed = yield* service.load(policy).pipe(Effect.flatMap((source) => readUpdate(source, delta)))
+        return { initial, replacement, delta, removed }
+      }).pipe(Effect.provide(makeLayer(() => skills, overrides)))
+    }
+
+    const native = yield* run()
+    expect(yield* run("all")).toEqual(native)
+    expect(yield* run("all,-scheme_skill_instructions")).toEqual(native)
+    expect(invoke).not.toHaveBeenCalled()
+    expect(yield* run("scheme_skill_instructions")).toEqual(native)
+    expect(invoke.mock.calls.map(([, args]) => args[0])).toEqual([
+      "select",
+      "initial",
+      "initial",
+      "select",
+      "entries",
+      "select",
+      "removed",
+    ])
+  }),
+)

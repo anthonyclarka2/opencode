@@ -11,6 +11,7 @@ export const registry = {
   scheme_verbosity: "Use the bundled Scheme implementation of the prompt verbosity plugin. Off by default.",
   scheme_identity: "Use the bundled Scheme implementation of the prompt identity plugin. Off by default.",
   scheme_identity_rpc: "Register the experimental model identity render RPC. Off by default.",
+  scheme_skill_instructions: "Use the bundled Scheme implementation of skill instructions. Off by default.",
   todo: "Enable the experimental todowrite tool. Off by default in every build, including local and dev; opt in with OPENCODE_FLAGS=todo or experimental.todo: true.",
   media_blob: "Store new session media once in a deduplicated blob table instead of inline in every message row.",
   session_asset:
@@ -61,6 +62,7 @@ export const optInOnly: ReadonlySet<Key> = new Set([
   "scheme_verbosity",
   "scheme_identity",
   "scheme_identity_rpc",
+  "scheme_skill_instructions",
 ])
 
 /** Flags that stay off outside local and dev builds, whatever `OPENCODE_FLAGS` or config say. */

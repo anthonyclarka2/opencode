@@ -2,6 +2,7 @@ export * as SkillInstructions from "./instructions.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { Context, Effect, Layer, Schema } from "effect"
+import { Flag } from "../flag.js"
 import type { PermissionPolicy } from "../permission/policy.js"
 import { Skill } from "../skill.js"
 import { Instructions } from "../instructions/index.js"
@@ -13,7 +14,7 @@ const Summary = Schema.Struct({
 })
 type Summary = typeof Summary.Type
 
-const entries = (skills: ReadonlyArray<Summary>) =>
+const entries = (skills: ReadonlyArray<Summary>): ReadonlyArray<string> =>
   skills.flatMap((skill) => [
     "  <skill>",
     `    <id>${skill.id}</id>`,
@@ -32,18 +33,33 @@ const render = (skills: ReadonlyArray<Summary>) =>
       : ["<available_skills>", ...entries(skills), "</available_skills>"]),
   ].join("\n")
 
-const update = Instructions.listUpdate<Summary>({
-  key: (skill) => skill.id,
-  changed: (before, after) => before.name !== after.name || before.description !== after.description,
+const native = {
+  select: (available: ReadonlyArray<Skill.Info>) =>
+    available
+      .flatMap((skill) =>
+        skill.description === undefined || skill.autoinvoke === false
+          ? []
+          : [{ id: skill.id, name: skill.name, description: skill.description }],
+      )
+      .toSorted((a, b) => a.id.localeCompare(b.id)),
+  initial: render,
   entries,
-  render,
-  text: {
-    replaced: "The available skills have changed. This list supersedes the previous available skills list.",
-    added: "New skills are available in addition to those previously listed:",
-    changed: "The following skills have changed. Each entry replaces the previously listed skill with the same ID:",
-    removed: (ids) => `The following skill IDs are no longer available and must not be used: ${ids}.`,
-  },
-})
+  removed: () => "Skill guidance is no longer available. Do not use any previously listed skill.",
+}
+
+const update = (implementation: Pick<typeof native, "entries" | "initial">) =>
+  Instructions.listUpdate<Summary>({
+    key: (skill) => skill.id,
+    changed: (before, after) => before.name !== after.name || before.description !== after.description,
+    entries: implementation.entries,
+    render: implementation.initial,
+    text: {
+      replaced: "The available skills have changed. This list supersedes the previous available skills list.",
+      added: "New skills are available in addition to those previously listed:",
+      changed: "The following skills have changed. Each entry replaces the previously listed skill with the same ID:",
+      removed: (ids) => `The following skill IDs are no longer available and must not be used: ${ids}.`,
+    },
+  })
 
 export interface Interface {
   /** Lists skills the given policy does not deny; callers pass the session's effective permission policy. */
@@ -56,24 +72,26 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const skills = yield* Skill.Service
+    const flags = yield* Flag.Service
+    const scheme = yield* Effect.cached(
+      Effect.gen(function* () {
+        const { schemeInstructions } = yield* Effect.promise(() => import("./instructions-scheme.js"))
+        return yield* schemeInstructions.pipe(Effect.orDie)
+      }),
+    )
 
     return Service.of({
       load: Effect.fn("SkillInstructions.load")(function* (policy) {
-        const available = Skill.available(yield* skills.list(), policy)
-          .flatMap((skill) =>
-            skill.description === undefined || skill.autoinvoke === false
-              ? []
-              : [{ id: skill.id, name: skill.name, description: skill.description }],
-          )
-          .toSorted((a, b) => a.id.localeCompare(b.id))
+        const implementation = (yield* flags.enabled("scheme_skill_instructions")) ? yield* scheme : native
+        const available = implementation.select(Skill.available(yield* skills.list(), policy))
         return Instructions.make<ReadonlyArray<Summary>>({
           key: Instructions.Key.make("core/skill-guidance"),
           codec: Schema.toCodecJson(Schema.Array(Summary)),
           read: Effect.succeed(available.length === 0 ? Instructions.removed : available),
           render: {
-            initial: render,
-            changed: update,
-            removed: () => "Skill guidance is no longer available. Do not use any previously listed skill.",
+            initial: implementation.initial,
+            changed: update(implementation),
+            removed: implementation.removed,
           },
         })
       }),
@@ -81,4 +99,4 @@ const layer = Layer.effect(
   }),
 )
 
-export const node = makeLocationNode({ service: Service, layer, deps: [Skill.node] })
+export const node = makeLocationNode({ service: Service, layer, deps: [Skill.node, Flag.node] })

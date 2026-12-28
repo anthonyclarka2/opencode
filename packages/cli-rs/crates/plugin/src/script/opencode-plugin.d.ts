@@ -1479,6 +1479,7 @@ declare module "opencode:plugin" {
       scheme_verbosity?: boolean
       scheme_identity?: boolean
       scheme_identity_rpc?: boolean
+      scheme_skill_instructions?: boolean
       todo?: boolean
       media_blob?: boolean
       session_asset?: boolean

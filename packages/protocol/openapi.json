@@ -21875,6 +21875,9 @@
               "scheme_identity_rpc": {
                 "type": "boolean"
               },
+              "scheme_skill_instructions": {
+                "type": "boolean"
+              },
               "todo": {
                 "type": "boolean"
               },

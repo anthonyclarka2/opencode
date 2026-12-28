@@ -41,6 +41,7 @@ const every = (
   scheme_verbosity: { enabled: false, source: "default" },
   scheme_identity: { enabled: false, source: "default" },
   scheme_identity_rpc: { enabled: false, source: "default" },
+  scheme_skill_instructions: { enabled: false, source: "default" },
   opencode_api: local,
 })
 
@@ -56,23 +57,27 @@ describe("Flag.resolve", () => {
     )
   })
 
-  test.each(["todo", "model_speeds", "scheme_verbosity", "scheme_identity", "scheme_identity_rpc"] as const)(
-    "%s is opt-in only: on only when named in OPENCODE_FLAGS or experimental.%s",
-    (key) => {
-      expect(Flag.resolve({ entries: [], channel: "dev", overrides: "all" })[key]).toEqual({
-        enabled: false,
-        source: "default",
-      })
-      expect(Flag.resolve({ entries: [], channel: "latest", overrides: key })[key]).toEqual({
-        enabled: true,
-        source: "env",
-      })
-      expect(Flag.resolve({ entries: [document({ [key]: true })], channel: "latest" })[key]).toEqual({
-        enabled: true,
-        source: "config",
-      })
-    },
-  )
+  test.each([
+    "todo",
+    "model_speeds",
+    "scheme_verbosity",
+    "scheme_identity",
+    "scheme_identity_rpc",
+    "scheme_skill_instructions",
+  ] as const)("%s is opt-in only: on only when named in OPENCODE_FLAGS or experimental.%s", (key) => {
+    expect(Flag.resolve({ entries: [], channel: "dev", overrides: "all" })[key]).toEqual({
+      enabled: false,
+      source: "default",
+    })
+    expect(Flag.resolve({ entries: [], channel: "latest", overrides: key })[key]).toEqual({
+      enabled: true,
+      source: "env",
+    })
+    expect(Flag.resolve({ entries: [document({ [key]: true })], channel: "latest" })[key]).toEqual({
+      enabled: true,
+      source: "config",
+    })
+  })
 
   test("opencode_api defaults to on in local and dev builds and stays unavailable in releases", () => {
     const resolve = (channel: string, overrides?: string, experimental?: { opencode_api?: boolean }) =>
